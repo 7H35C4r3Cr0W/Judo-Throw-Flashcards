@@ -7,30 +7,118 @@
 
   var DATA = window.JUDO_DATA;
   var C = window.JudoCore;
-  var THROWS = DATA.THROWS;
+  // every picture card: the 53 throws, then the chokes, arm locks and breakfalls
+  var TECHS = DATA.TECHNIQUES;
   var BELT_ORDER = DATA.BELT_ORDER;
   var BELT_META = DATA.BELT_META;
   var ATJA_KYU = DATA.ATJA_KYU || {};
+  var MODES = DATA.MODES;
+  var TOTAL = TECHS.length;
+  var TECH_BY_NAME = {};
+  TECHS.forEach(function (t) { TECH_BY_NAME[t.name] = t; });
+
+  // the two filters every card is organised by: technique category and kyu grade
+  var CATEGORIES = DATA.CATEGORIES;
+  var CAT_KEYS = CATEGORIES.map(function (c) { return c.key; });
+  var CAT_BY_KEY = {};
+  CATEGORIES.forEach(function (c) { CAT_BY_KEY[c.key] = c; });
+  var KYU_GROUPS = DATA.KYU_GROUPS;
+  var KYU_KEYS = KYU_GROUPS.map(function (g) { return g.kyu; });
+  var KYU_BY_KEY = {};
+  KYU_GROUPS.forEach(function (g) { KYU_BY_KEY[g.kyu] = g; });
+  var kyuOf = C.kyuOf;
+
+  function catOf(t) { return CAT_BY_KEY[t.cat] || CATEGORIES[0]; }
+
+  /* "Dai Ikkyo · 1st group" for a throw, "Shime Waza · chokes" for the rest */
+  function groupLine(t) {
+    var b = t.belt && BELT_META[t.belt];
+    return b ? t.group + " · " + b.sub : catOf(t).label + " · " + catOf(t).sub;
+  }
+
+  /* "throws" when a set is all throws, "chokes" when all chokes, …
+     and "techniques" as soon as it mixes categories */
+  function nounFor(list, n) {
+    var one = list.length > 0 && list.every(function (t) { return t.cat === list[0].cat; });
+    var c = one ? catOf(list[0]) : null;
+    return n === 1 ? (c ? c.noun : "technique") : (c ? c.sub : "techniques");
+  }
+
+  function colorDot(color) {
+    return '<span class="dot" style="background:' + esc(color) + '" aria-hidden="true"></span>';
+  }
 
   /* "ATJA 6th kyu · Major Outside Reaping Throw" — the grade where the club's
-     curriculum first tests a throw, plus ATJA's own English name for it. */
+     curriculum first tests a technique, plus ATJA's own English name for it. */
   function atjaHtml(t) {
     var k = t.atja && ATJA_KYU[t.atja.kyu];
     if (!k) return "";
-    return '<span class="dot" style="background:' + esc(k.color) + '" aria-hidden="true"></span>' +
-      "<span>ATJA " + esc(k.label) + " · " + esc(t.atja.english) + "</span>";
+    return colorDot(k.color) + "<span>ATJA " + esc(k.label) + " · " + esc(t.atja.english) + "</span>";
   }
   function atjaText(t) {
     var k = t.atja && ATJA_KYU[t.atja.kyu];
     return k ? "ATJA " + k.label + " (" + k.belt.toLowerCase() + " belt): " + t.atja.english : "";
   }
-  var MODES = DATA.MODES;
-  var TOTAL = THROWS.length;
-  var THROW_BY_NAME = {};
-  THROWS.forEach(function (t) { THROW_BY_NAME[t.name] = t; });
-  var ALL_NAMES = THROWS.map(function (t) { return t.name; });
 
-  // General vocabulary (not throws) — see the Terms section below.
+  /* ── Pictures ────────────────────────────────────────────────
+     A throw carries one animated GIF (`img`); a choke, arm lock or
+     breakfall carries still photos (`photos`, usually two). A card
+     whose photos haven't been added yet has none — every screen
+     falls back to text for it instead of showing a broken image. */
+  function mediaOf(t) {
+    if (!t) return [];
+    return t.img ? [t.img] : (Array.isArray(t.photos) ? t.photos : []);
+  }
+  function hasMedia(t) { return mediaOf(t).length > 0; }
+  function isGifSrc(src) { return /\.gif(\?|$)/i.test(src || ""); }
+
+  /* the GIF keeps its .throw-gif class (the pause/freeze code looks for it);
+     photos sit side by side in a .photo-set */
+  function mediaHtml(t, alt) {
+    if (t.img) return '<img class="throw-gif" src="' + esc(t.img) + '" alt="' + esc(alt) + '" />';
+    var photos = mediaOf(t);
+    if (!photos.length) return "";
+    return '<span class="photo-set" data-n="' + photos.length + '">' +
+      photos.map(function (src, i) {
+        var a = photos.length > 1 ? alt + " (photo " + (i + 1) + " of " + photos.length + ")" : alt;
+        return '<img class="throw-photo" src="' + esc(src) + '" alt="' + esc(a) + '" />';
+      }).join("") + "</span>";
+  }
+
+  /* A pair of landscape photos is tiny side by side on a phone — once the
+     photos have loaded, mark an all-landscape set so CSS can stack it there. */
+  function tagPhotoShapes(root) {
+    (root || document).querySelectorAll(".photo-set").forEach(function (set) {
+      var imgs = Array.prototype.slice.call(set.querySelectorAll("img"));
+      var check = function () {
+        if (!imgs.length || !imgs.every(function (im) { return im.complete && im.naturalWidth; })) return;
+        set.classList.toggle("wide", imgs.every(function (im) { return im.naturalWidth > im.naturalHeight; }));
+      };
+      imgs.forEach(function (im) { im.addEventListener("load", check); });
+      check();
+    });
+  }
+
+  /* the reference picture (Wikimedia Commons) with a small caption — shown on
+     the back of the card and in the detail view, never in a quiz question */
+  function refHtml(t) {
+    if (!t.ref || !t.ref.src) return "";
+    return '<span class="ref-figure"><img class="throw-photo ref-img" src="' + esc(t.ref.src) +
+      '" alt="Reference picture of ' + esc(t.name) + '" />' +
+      '<span class="ref-cap">Reference · ' + esc(t.ref.by) + " · " + esc(t.ref.license) + "</span></span>";
+  }
+
+  /* an image search for the technique's name, for a second look elsewhere */
+  function lookupUrl(t) {
+    return "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent("judo " + t.name);
+  }
+
+  function preloadMedia(t) {
+    if (!t || isTermCard(t)) return;
+    mediaOf(t).concat(t.ref ? [t.ref.src] : []).forEach(function (src) { var pre = new Image(); pre.src = src; });
+  }
+
+  // General vocabulary (not techniques) — see the Terms section below.
   var TERMS = DATA.TERMS || [];
   var TERM_CATEGORIES = DATA.TERM_CATEGORIES || [];
   var TERM_CAT_BY_KEY = {};
@@ -38,16 +126,16 @@
   var TERM_BY_NAME = {};
   TERMS.forEach(function (t) { TERM_BY_NAME[t.term] = t; });
 
-  // a quiz "card" is a throw or a term — this reads whichever name it has
+  // a quiz "card" is a technique or a term — this reads whichever name it has
   function nameOf(c) { return c && (c.name || c.term); }
   // terms are keyed by .term in their stats/srs stores
   function termKey(t) { return t.term; }
   // dispatch a detail modal by whichever dataset the name belongs to
   function openCardDetail(name) {
-    if (THROW_BY_NAME[name]) openThrowDetail(name);
+    if (TECH_BY_NAME[name]) openThrowDetail(name);
     else if (TERM_BY_NAME[name]) openTermDetail(name);
   }
-  // the kind is a property of the CARD, so one quiz can mix throws and terms
+  // the kind is a property of the CARD, so one quiz can mix techniques and terms
   function isTermCard(c) { return !!(c && c.term); }
   // history/label text for modes not in the throw MODES table
   var EXTRA_MODE_LABELS = {
@@ -60,8 +148,9 @@
     return (MODES[mode] && MODES[mode].label) || EXTRA_MODE_LABELS[mode] || mode;
   }
   // what "Play Again" replays, and where a quiz hands the user back to
-  var lastQuiz = { kind: "throws", termMode: null, names: [] };
+  var lastQuiz = { kind: "throws", termMode: null, names: [], replay: false };
   var quizReturnView = "home";
+  var RETURN_LABEL = { home: "Home", terms: "Terms", library: "Library" };
 
   function $(id) { return document.getElementById(id); }
   var esc = C.escapeHtml;
@@ -78,7 +167,7 @@
     activity: "judo_quiz_activity_v1",
     termStats: "judo_terms_stats_v1",
     termSrs: "judo_terms_srs_v1",
-    beltsSeen: "judo_quiz_belts_seen_v1"
+    filtersSeen: "judo_quiz_filters_seen_v1"
   };
 
   var storage = {
@@ -115,15 +204,21 @@
 
   /* ═══════════ State ═══════════ */
 
-  var prefs = C.sanitizePrefs(storage.get(KEY.prefs, null), Object.keys(MODES), BELT_ORDER);
-  // the six groups that existed before Shinmeisho no Waza was added
-  var beltsSeen = storage.get(KEY.beltsSeen, ["Yellow", "Orange", "Green", "Blue", "Brown", "Preserved"]);
-  if (Array.isArray(beltsSeen)) prefs.belts = C.mergeNewBelts(prefs.belts, beltsSeen, BELT_ORDER);
-  storage.set(KEY.beltsSeen, BELT_ORDER.slice());
+  var prefs = C.sanitizePrefs(storage.get(KEY.prefs, null), Object.keys(MODES), CAT_KEYS, KYU_KEYS);
+  // a category or kyu group added since the user last saved their selection
+  // joins it — unless they had deliberately narrowed it down
+  var filtersSeen = storage.get(KEY.filtersSeen, null);
+  if (filtersSeen && Array.isArray(filtersSeen.cats) && Array.isArray(filtersSeen.kyus)) {
+    prefs.cats = C.mergeNewBelts(prefs.cats, filtersSeen.cats, CAT_KEYS);
+    prefs.kyus = C.mergeNewBelts(prefs.kyus, filtersSeen.kyus, KYU_KEYS);
+  }
+  storage.set(KEY.filtersSeen, { cats: CAT_KEYS, kyus: KYU_KEYS });
+  storage.del("judo_quiz_belts_seen_v1"); // from when the filter was the gokyo group
 
   var state = {
     view: "home",
-    selectedBelts: new Set(prefs.belts),
+    cats: new Set(prefs.cats), // technique categories ticked in the filter chips
+    kyus: new Set(prefs.kyus), // kyu groups ticked in the filter chips
     mode: prefs.mode,
     length: prefs.length,
     autoNext: !!storage.get(KEY.prefs, {}).autoNext,
@@ -139,6 +234,7 @@
       paused: reducedMotion.matches // reduced-motion users start with GIFs frozen
     },
     libraryQuery: "",
+    libraryGroup: prefs.libraryGroup,
     terms: {
       deck: [],
       index: 0,
@@ -160,10 +256,12 @@
   function savePrefs() {
     storage.set(KEY.prefs, {
       mode: state.mode,
-      belts: Array.from(state.selectedBelts),
+      cats: Array.from(state.cats),
+      kyus: Array.from(state.kyus),
       length: state.length,
       theme: currentThemePref,
       studyFront: state.study.front,
+      libraryGroup: state.libraryGroup,
       autoNext: state.autoNext
     });
   }
@@ -344,35 +442,50 @@
     state.quiz = null;
   }
 
-  /* ═══════════ Belt chips (shared: home + study) ═══════════ */
+  /* ═══════════ Filter chips (shared: home + study) ═══════════
+     Two rows: the technique category and the kyu grade. A card is in
+     the pool when its category AND its grade are both ticked. */
 
-  function renderBeltChips() {
-    ["beltChips", "studyBeltChips"].forEach(function (hostId) {
+  function renderChipRow(hostIds, items, selected) {
+    hostIds.forEach(function (hostId) {
       var host = $(hostId);
       host.innerHTML = "";
-      BELT_ORDER.forEach(function (belt) {
-        var meta = BELT_META[belt];
-        var count = THROWS.filter(function (t) { return t.belt === belt; }).length;
+      items.forEach(function (item, idx) {
         var btn = document.createElement("button");
         btn.className = "chip";
-        btn.setAttribute("aria-pressed", String(state.selectedBelts.has(belt)));
-        btn.innerHTML =
-          '<span class="dot" data-belt="' + belt + '" aria-hidden="true"></span>' +
-          esc(meta.label) + ' <span class="count">(' + count + ")</span>";
+        btn.setAttribute("aria-pressed", String(selected.has(item.key)));
+        if (item.title) btn.title = item.title;
+        btn.innerHTML = colorDot(item.color) + esc(item.label) +
+          ' <span class="count">' + esc(item.detail) + "</span>";
         btn.addEventListener("click", function () {
-          if (state.selectedBelts.has(belt)) state.selectedBelts.delete(belt);
-          else state.selectedBelts.add(belt);
+          if (selected.has(item.key)) selected.delete(item.key);
+          else selected.add(item.key);
           savePrefs();
-          renderBeltChips();
+          renderFilterChips();
           updateStartButton();
           if (state.view === "study") refreshStudy();
           // the re-render replaced this chip — put focus back on its successor
-          var again = host.children[BELT_ORDER.indexOf(belt)];
+          var again = $(hostId).children[idx];
           if (again) again.focus();
         });
         host.appendChild(btn);
       });
     });
+  }
+
+  function renderFilterChips() {
+    renderChipRow(["catChips", "studyCatChips"], CATEGORIES.map(function (c) {
+      var n = TECHS.filter(function (t) { return t.cat === c.key; }).length;
+      return { key: c.key, color: c.color, label: c.label, detail: c.sub + " · " + n };
+    }), state.cats);
+    renderChipRow(["kyuChips", "studyKyuChips"], KYU_GROUPS.map(function (g) {
+      var n = TECHS.filter(function (t) { return kyuOf(t) === g.kyu; }).length;
+      return {
+        key: g.kyu, color: g.color, label: g.label,
+        detail: g.kyu ? g.sub + " · " + n : String(n),
+        title: g.kyu ? "" : "Throws that are not on the kyu exam"
+      };
+    }), state.kyus);
   }
 
   /* ═══════════ Mode cards ═══════════ */
@@ -425,7 +538,7 @@
   /* ═══════════ Home ═══════════ */
 
   function selectedPool() {
-    return THROWS.filter(function (t) { return state.selectedBelts.has(t.belt); });
+    return C.filterThrows(TECHS, { query: "", cats: state.cats, kyus: state.kyus });
   }
 
   function updateStartButton() {
@@ -433,8 +546,13 @@
     var btn = $("startBtn");
     var n = state.length === "all" ? pool.length : Math.min(parseInt(state.length, 10), pool.length);
     btn.disabled = pool.length === 0;
-    btn.textContent = pool.length === 0 ? "Start Quiz" : "Start Quiz · " + n + (n === 1 ? " throw" : " throws");
-    $("beltHint").hidden = pool.length !== 0;
+    btn.textContent = pool.length === 0 ? "Start Quiz" : "Start Quiz · " + n + " " + nounFor(pool, n);
+    var hint = $("filterHint");
+    hint.hidden = pool.length !== 0;
+    hint.textContent =
+      state.cats.size === 0 ? "Pick at least one technique type to start." :
+      state.kyus.size === 0 ? "Pick at least one kyu grade to start." :
+      "Nothing is in both of those — widen the technique type or the kyu grade.";
   }
 
   function refreshHome() {
@@ -460,11 +578,11 @@
     $("lt-acc-sub").textContent = agg.totalQuestions
       ? agg.totalCorrect + " / " + agg.totalQuestions + " correct"
       : "across all questions";
-    $("lt-mastered").textContent = C.masteredCount(ts, THROWS) + " / " + TOTAL;
+    $("lt-mastered").textContent = C.masteredCount(ts, TECHS) + " / " + TOTAL;
 
-    // combined: throws and terms each keep their own schedule, one tile sums them
+    // combined: techniques and terms each keep their own schedule, one tile sums them
     var now = Date.now();
-    var throwsDue = C.countDue(THROWS, srs, now);
+    var throwsDue = C.countDue(TECHS, srs, now);
     var termsDue = C.countDue(TERMS, getTermSrs(), now, termKey);
     var due = throwsDue + termsDue;
     $("lt-due").textContent = due;
@@ -472,7 +590,7 @@
     var dueCard = $("dueCard");
     dueCard.classList.toggle("due-highlight", due > 0);
     var dueParts = [];
-    if (throwsDue) dueParts.push(throwsDue + (throwsDue === 1 ? " throw" : " throws"));
+    if (throwsDue) dueParts.push(throwsDue + (throwsDue === 1 ? " technique" : " techniques"));
     if (termsDue) dueParts.push(termsDue + (termsDue === 1 ? " term" : " terms"));
     dueCard.setAttribute("aria-label", due
       ? "Due for review: " + dueParts.join(", ") + ". Start a drill."
@@ -480,10 +598,10 @@
   }
 
   function countAllDue(now) {
-    return C.countDue(THROWS, getSrs(), now) + C.countDue(TERMS, getTermSrs(), now, termKey);
+    return C.countDue(TECHS, getSrs(), now) + C.countDue(TERMS, getTermSrs(), now, termKey);
   }
 
-  /* One tap on the Due tile drills EVERYTHING that is due — throws and
+  /* One tap on the Due tile drills EVERYTHING that is due — techniques and
      terms together in one session, most overdue first. Each card renders
      by its own kind, so neither set can starve the other. */
   function drillDue() {
@@ -491,7 +609,7 @@
     var srs = getSrs();
     var tsrs = getTermSrs();
     var cards = [];
-    THROWS.forEach(function (t) {
+    TECHS.forEach(function (t) {
       var e = srs[t.name];
       if (e && C.srsIsDue(e, now)) cards.push({ card: t, due: e.due });
     });
@@ -536,10 +654,10 @@
 
   function renderFocusList() {
     var host = $("focusList");
-    var rows = C.computeFocus(getThrowStats(), THROWS, 6);
+    var rows = C.computeFocus(getThrowStats(), TECHS, 6);
     $("drillFocusBtn").hidden = rows.length === 0;
     if (!rows.length) {
-      host.innerHTML = '<div class="empty-note">Take a few quizzes — your weakest throws will appear here.</div>';
+      host.innerHTML = '<div class="empty-note">Take a few quizzes — your weakest techniques will appear here.</div>';
       return;
     }
     host.innerHTML = "";
@@ -551,7 +669,7 @@
       row.setAttribute("aria-label", r.t.name + ", " + pct + "% accuracy — view details");
       row.innerHTML =
         "<span><span class=\"name\" style=\"display:block;\">" + esc(r.t.name) + "</span>" +
-        '<span class="english">' + esc(r.t.english) + " · " + esc(BELT_META[r.t.belt].label) + "</span></span>" +
+        '<span class="english">' + esc(r.t.english) + " · " + esc(r.t.group) + "</span></span>" +
         '<span class="acc-pill ' + cls + '">' + pct + '% <span class="muted small">(' + r.correct + "/" + r.seen + ")</span></span>";
       row.addEventListener("click", function () { openThrowDetail(r.t.name); });
       host.appendChild(row);
@@ -572,10 +690,18 @@
       if (quiz.termMode && quiz.termMode !== "mixed") return quiz.termMode;
       return Math.random() < 0.5 ? "name-to-english" : "english-to-name";
     }
-    if (quiz.mode !== "smart" && !quiz.mixed) return quiz.mode;
-    // mixed: favour visual recognition, sprinkle both text directions
-    var r = Math.random();
-    return r < 0.5 ? "image-to-name" : r < 0.75 ? "english-to-name" : "name-to-english";
+    var mode;
+    if (quiz.mode !== "smart" && !quiz.mixed) {
+      mode = quiz.mode;
+    } else {
+      // mixed: favour visual recognition, sprinkle both text directions
+      var r = Math.random();
+      mode = r < 0.5 ? "image-to-name" : r < 0.75 ? "english-to-name" : "name-to-english";
+    }
+    // a card with no picture yet can't be asked visually — ask by meaning.
+    // (Type It stays Type It: renderQuestion prompts with the meaning instead.)
+    if (mode === "image-to-name" && !hasMedia(card)) mode = "english-to-name";
+    return mode;
   }
 
   function startQuiz(opts) {
@@ -585,7 +711,7 @@
       deck = opts.deck;
     } else {
       var pool = selectedPool();
-      if (!pool.length) { toast("Select at least one belt group first"); return; }
+      if (!pool.length) { toast("Pick a technique type and a kyu grade first"); return; }
       deck = state.mode === "smart"
         ? C.buildSmartDeck(pool, getSrs(), getThrowStats(), state.length, Date.now())
         : C.buildDeck(pool, state.length);
@@ -606,17 +732,18 @@
       mixed = !!opts.mixed || state.mode === "smart";
       mode = opts.mixed ? "smart" : state.mode;
     }
-    lastQuiz = { kind: kind, termMode: termMode, names: deck.map(nameOf) };
-    quizReturnView = opts.returnTo === "terms" ? "terms" : "home";
-    $("homeBtn").textContent = quizReturnView === "terms" ? "← Terms" : "← Home";
-    $("backBtn").textContent = quizReturnView === "terms" ? "Back to Terms" : "Home";
+    // replay: "Play Again" repeats this exact set (a Library section) instead
+    // of drawing a fresh quiz from the Home setup
+    lastQuiz = { kind: kind, termMode: termMode, names: deck.map(nameOf), replay: !!opts.replay };
+    quizReturnView = RETURN_LABEL[opts.returnTo] ? opts.returnTo : "home";
+    $("homeBtn").textContent = "← " + RETURN_LABEL[quizReturnView];
+    $("backBtn").textContent = quizReturnView === "home" ? "Home" : "Back to " + RETURN_LABEL[quizReturnView];
     state.quiz = {
       id: C.uid(),
       kind: kind,
       termMode: termMode,
       mode: mode,
       mixed: mixed,
-      selectedBelts: kind === "throws" ? Array.from(state.selectedBelts) : [],
       deck: deck,
       qIndex: 0,
       score: 0,
@@ -720,9 +847,38 @@
     }
   }
 
+  /* the corner badge on every picture: the kyu grade a technique is tested
+     at, or — for throws the kyu exam doesn't ask for — its Kodokan group */
+  /* the two labels every card carries: its category and its kyu belt */
+  function labelsHtml(t) {
+    return '<span class="card-labels">' +
+      '<span class="belt-badge">' + colorDot(catOf(t).color) + esc(catOf(t).label) + "</span>" +
+      '<span class="belt-badge">' + beltBadgeHtml(t) + "</span></span>";
+  }
+
+  /* the labelled block on the back of a card and in the detail view:
+     Category / Group (throws) / Kyu belt / ATJA's own name */
+  function factsHtml(t) {
+    var g = KYU_BY_KEY[kyuOf(t)];
+    var rows = [["Category", esc(catOf(t).label + " · " + catOf(t).sub)]];
+    if (t.belt && BELT_META[t.belt]) rows.push(["Group", esc(t.group + " · " + BELT_META[t.belt].sub)]);
+    rows.push(["Kyu belt", kyuOf(t) && g
+      ? colorDot(g.color) + esc(g.label + " belt · " + g.sub)
+      : "not on the kyu exam"]);
+    if (t.atja && t.atja.english) rows.push(["ATJA name", esc(t.atja.english)]);
+    return '<span class="card-facts">' + rows.map(function (r) {
+      return '<span class="fact"><span class="fact-k">' + r[0] + '</span><span class="fact-v">' + r[1] + "</span></span>";
+    }).join("") + "</span>";
+  }
+
   function beltBadgeHtml(t) {
-    return '<span class="dot" data-belt="' + t.belt + '" aria-hidden="true"></span>' +
-      esc(BELT_META[t.belt].label);
+    var g = KYU_BY_KEY[kyuOf(t)];
+    if (kyuOf(t) && g) return colorDot(g.color) + esc(g.label + " · " + g.sub);
+    if (t.belt && BELT_META[t.belt]) {
+      return '<span class="dot" data-belt="' + esc(t.belt) + '" aria-hidden="true"></span>' +
+        esc(BELT_META[t.belt].label);
+    }
+    return colorDot(catOf(t).color) + esc(catOf(t).label);
   }
 
   /* ── Image resilience ──────────────────────────────────────────
@@ -829,8 +985,8 @@
     if (img && reducedMotion.matches) freezeGifWhenReady(img);
   }
 
-  /* Retry-once-then-placeholder for images outside the quiz flow
-     (study card faces, throw-detail modal). */
+  /* Retry-once-then-placeholder for images outside the quiz GIF flow
+     (study card faces, the detail modal, and every still photo). */
   function attachImgRetry(img) {
     if (!img) return;
     var retried = false;
@@ -846,9 +1002,30 @@
       }
       var fallback = document.createElement("span");
       fallback.className = "img-fallback";
-      fallback.textContent = "Animation couldn't load — check your connection";
+      fallback.textContent = "Picture couldn't load — check your connection";
       if (img.parentNode) img.parentNode.replaceChild(fallback, img);
     });
+  }
+
+  /* the quiz picture: a throw's GIF goes through the retry/watchdog loader;
+     still photos replace it with a .photo-set (nothing to pause or replay) */
+  function showQuizMedia(t) {
+    var imageWrap = $("imageWrap");
+    var img = $("throwImage");
+    var old = imageWrap.querySelector(".photo-set");
+    if (old) old.remove();
+    var stills = !t.img;
+    imageWrap.classList.toggle("stills", stills);
+    img.hidden = stills;
+    if (!stills) { loadQuizImage(t.img); return; }
+    quizImgToken += 1; // cancel a pending GIF load from the previous question
+    clearQuizImgTimers();
+    imageWrap.classList.remove("loading", "error");
+    img.removeAttribute("src");
+    imageWrap.insertAdjacentHTML("beforeend",
+      mediaHtml(t, "Photo of a judo technique — identify it from the answer options"));
+    imageWrap.querySelectorAll(".photo-set img").forEach(attachImgRetry);
+    tagPhotoShapes(imageWrap);
   }
 
   function renderQuestion() {
@@ -857,14 +1034,14 @@
     q.currentQMode = questionModeFor(q, t);
     var isTerms = isTermCard(t);
     var nm = nameOf(t);
-    var noun = isTerms ? "term" : "throw";
+    var noun = isTerms ? "term" : catOf(t).noun;
 
     $("qIndex").textContent = q.qIndex + 1;
     $("score").textContent = q.score;
     updateStreakPill(q.streak);
     setProgress(q.qIndex / q.deck.length);
 
-    $("beltBadge").innerHTML = isTerms ? termCatBadge(t) : beltBadgeHtml(t);
+    $("beltBadge").innerHTML = isTerms ? termCatBadge(t) : labelsHtml(t);
 
     var imageWrap = $("imageWrap");
     var img = $("throwImage");
@@ -874,10 +1051,12 @@
     var hint = $("questionHint");
     var isVisual = q.currentQMode === "image-to-name";
     var isType = q.currentQMode === "type-answer";
+    // Type It on a card whose photos aren't in yet has nothing to show
+    var showMedia = (isVisual || isType) && !isTerms && hasMedia(t);
 
     unpauseGif();
     ensureMediaControls();
-    $("quizView").querySelector(".quiz-card").classList.toggle("has-image", isVisual || isType);
+    $("quizView").querySelector(".quiz-card").classList.toggle("has-image", showMedia);
 
     // reset hints for the new question
     q.hintLevel = 0;
@@ -886,11 +1065,16 @@
     $("hintBtn").disabled = false;
 
     var labelKey;
-    if (isVisual || isType) {
-      qMain.textContent = "What throw is this?";
+    if (showMedia) {
+      qMain.textContent = "What " + noun + " is this?";
       hint.textContent = isType ? "Type the Japanese name — spelling is forgiving" : "Pick the correct Japanese name";
       imageWrap.style.display = "grid";
-      loadQuizImage(t.img);
+      showQuizMedia(t);
+      labelKey = function (x) { return x.name; };
+    } else if (isType) {
+      qMain.textContent = 'Which ' + noun + ' means "' + t.english + '"?';
+      hint.textContent = "Type the Japanese name — spelling is forgiving";
+      imageWrap.style.display = "none";
       labelKey = function (x) { return x.name; };
     } else if (q.currentQMode === "english-to-name") {
       qMain.textContent = 'Which ' + noun + ' means "' + t.english + '"?';
@@ -903,12 +1087,14 @@
       imageWrap.style.display = "none";
       labelKey = function (x) { return x.english; };
     }
-    if (!isVisual && !isType) {
+    if (!showMedia) {
       // text question: a GIF watchdog from the previous visual question
       // must not fire a pointless retry against the hidden image
       quizImgToken += 1;
       clearQuizImgTimers();
       imageWrap.classList.remove("loading", "error");
+      var stale = imageWrap.querySelector(".photo-set");
+      if (stale) stale.remove(); // the previous question's photos
     }
     q.currentLabelKey = labelKey;
 
@@ -932,7 +1118,7 @@
       typeArea.hidden = true;
       var distractors = isTerms
         ? C.pickTermDistractors(TERMS, t, 3, labelKey)
-        : C.pickSmartDistractors(THROWS, t, 3, labelKey);
+        : C.pickSmartDistractors(TECHS, t, 3, labelKey);
       var options = C.shuffle([t].concat(distractors));
       q.currentCorrectIdx = options.indexOf(t);
       options.forEach(function (item, i) {
@@ -956,9 +1142,8 @@
     // announce the new question / move reading position (type mode focuses its input)
     if (!isType) $("questionText").focus({ preventScroll: true });
 
-    // preload the next GIF so slow connections don't stall the next question
-    var next = q.deck[q.qIndex + 1];
-    if (next && next.img) { var pre = new Image(); pre.src = next.img; }
+    // preload the next picture so slow connections don't stall the next question
+    preloadMedia(q.deck[q.qIndex + 1]);
   }
 
   /* ── Hints ─────────────────────────────────────────────────
@@ -1038,8 +1223,8 @@
       input.classList.add("shake");
       return;
     }
-    var correct = !gaveUp &&
-      C.matchAnswer(typed, t.name, ALL_NAMES.filter(function (n) { return n !== t.name; }), t.kanji);
+    // any of the card's names counts (Juji Gatame for Ude Juji Gatame, …)
+    var correct = !gaveUp && C.matchTechnique(typed, t, TECHS);
     input.disabled = true;
     $("typeSubmitBtn").disabled = true;
     $("typeGiveUpBtn").disabled = true;
@@ -1068,7 +1253,8 @@
     var nm = nameOf(t);
     var subLabel = isTerms
       ? (TERM_CAT_BY_KEY[t.category] ? TERM_CAT_BY_KEY[t.category].label : t.category)
-      : (t.group + " · " + BELT_META[t.belt].sub);
+      : groupLine(t);
+    var thumbSrc = isTerms ? null : (mediaOf(t)[0] || null);
 
     q.results.push({
       name: nm,
@@ -1076,8 +1262,8 @@
       kanji: t.kanji,
       kind: isTerms ? "terms" : "throws",
       sub: subLabel,
-      belt: isTerms ? null : t.belt,
-      img: isTerms ? null : t.img,
+      belt: isTerms ? null : (t.belt || null),
+      img: thumbSrc,
       mode: q.currentQMode,
       correct: correct,
       chosen: chosenText,
@@ -1086,7 +1272,7 @@
       ts: Date.now()
     });
 
-    // both throws and terms feed their own spaced-repetition schedule + stats
+    // techniques and terms each feed their own spaced-repetition schedule + stats
     if (isTerms) {
       updateTermStats(nm, correct);
       updateTermSrs(nm, correct);
@@ -1097,12 +1283,13 @@
 
     var fb = $("feedback");
     var isVisualish = q.currentQMode === "image-to-name" || q.currentQMode === "type-answer";
-    var showThumb = !isVisualish && !isTerms; // terms carry no animation
+    // a thumbnail only when the picture isn't already on screen (terms have none)
+    var showThumb = !!thumbSrc && !isVisualish;
     var kanjiSpan = t.kanji ? ' <span lang="ja">' + esc(t.kanji) + "</span>" : "";
     fb.className = "feedback show " + (correct ? "ok" : "no");
     fb.innerHTML =
       '<span class="feedback-inner">' +
-      (showThumb ? '<img class="fb-thumb" src="' + esc(t.img) + '" alt="Animation of ' + esc(nm) + '" onerror="this.style.display=\'none\'" />' : "") +
+      (showThumb ? '<img class="fb-thumb" src="' + esc(thumbSrc) + '" alt="Picture of ' + esc(nm) + '" onerror="this.style.display=\'none\'" />' : "") +
       "<span>" +
       (correct
         ? "✔ Correct! <b>" + esc(nm) + "</b>" + kanjiSpan + " — <i>" + esc(t.english) + "</i>"
@@ -1111,10 +1298,15 @@
       (q.hintLevel ? " · 💡 hint used" : "") + "</span>" +
       "</span>" +
       "</span>";
-    freezeGifIfReduced(fb.querySelector(".fb-thumb"));
+    if (isGifSrc(thumbSrc)) freezeGifIfReduced(fb.querySelector(".fb-thumb"));
 
-    // after answering, the alt text may reveal the throw (visual modes only)
-    if (!isTerms) $("throwImage").alt = "Animation of " + nm;
+    // after answering, the alt text may reveal the technique (visual modes only)
+    if (!isTerms) {
+      $("throwImage").alt = "Animation of " + nm;
+      $("imageWrap").querySelectorAll(".photo-set img").forEach(function (im, i, all) {
+        im.alt = "Photo of " + nm + (all.length > 1 ? " (" + (i + 1) + " of " + all.length + ")" : "");
+      });
+    }
 
     $("score").textContent = q.score;
     updateStreakPill(q.streak);
@@ -1208,7 +1400,6 @@
       kind: q.kind,                 // in-memory only (sanitizeHistory drops it) — used by the summary's Retry
       termMode: q.termMode,         // ditto
       mixed: q.mixed,               // ditto — so Retry keeps a mixed drill mixed
-      selectedBelts: q.selectedBelts,
       total: partial ? totalAnswered : q.deck.length,
       score: q.score,
       bestStreak: q.bestStreak,
@@ -1290,11 +1481,11 @@
     var wrongPanel = $("wrongPanel");
     var wrongList = $("wrongList");
     wrongPanel.hidden = wrong.length === 0;
-    // rows with an animation are throws; a due drill can hold both kinds
+    // a due drill can hold both techniques and terms
     var wh = $("wrongHint");
-    var wrongTerms = wrong.filter(function (r) { return !r.img; }).length;
+    var wrongTerms = wrong.filter(function (r) { return r.kind === "terms"; }).length;
     if (wh) wh.textContent =
-      wrongTerms === 0 ? "Tap a row to watch the full animation." :
+      wrongTerms === 0 ? "Tap a row to see the technique again." :
       wrongTerms === wrong.length ? "Tap a row for the term's details." :
       "Tap a row for details.";
     wrongList.innerHTML = "";
@@ -1302,7 +1493,7 @@
       var row = document.createElement("button");
       row.className = "wrong-row";
       row.setAttribute("aria-label", r.name + " — view details");
-      // throws show their animation; terms (no image) show a kanji/category chip instead
+      // techniques show their picture; terms (and cards without one yet) show a kanji chip instead
       var thumb = r.img
         ? '<img class="thumb" src="' + esc(r.img) + '" alt="" loading="lazy" ' +
           "onerror=\"this.outerHTML='<span class=&quot;thumb-placeholder&quot;>no image</span>'\" />"
@@ -1318,7 +1509,9 @@
       wrongList.appendChild(row);
     });
     // a long wrong-list is a wall of looping GIFs — honor reduced motion here too
-    wrongList.querySelectorAll("img.thumb").forEach(freezeGifIfReduced);
+    wrongList.querySelectorAll("img.thumb").forEach(function (im) {
+      if (isGifSrc(im.getAttribute("src"))) freezeGifIfReduced(im);
+    });
 
     $("retryWrongBtn").hidden = wrong.length === 0;
     $("retryWrongBtn").dataset.names = JSON.stringify(wrong.map(function (r) { return r.name; }));
@@ -1344,12 +1537,12 @@
     var btn = $("retryWrongBtn");
     var names;
     try { names = JSON.parse(btn.dataset.names || "[]"); } catch (e) { names = []; }
-    // a missed card is a throw or a term — look each name up in both sets
-    var pool = names.map(function (n) { return THROW_BY_NAME[n] || TERM_BY_NAME[n]; }).filter(Boolean);
+    // a missed card is a technique or a term — look each name up in both sets
+    var pool = names.map(function (n) { return TECH_BY_NAME[n] || TERM_BY_NAME[n]; }).filter(Boolean);
     if (!pool.length) return;
     var kind = btn.dataset.kind || "throws";
     if (kind === "throws") {
-      startQuiz({ deck: C.shuffle(pool), mixed: btn.dataset.mixed === "1" });
+      startQuiz({ deck: C.shuffle(pool), mixed: btn.dataset.mixed === "1", returnTo: quizReturnView, replay: lastQuiz.replay });
     } else {
       startQuiz({
         deck: C.shuffle(pool),
@@ -1408,7 +1601,7 @@
   /* ═══════════ Study (flashcards) ═══════════ */
 
   function computeStudyDeck() {
-    var deck = C.filterThrows(THROWS, { query: state.study.query, belts: state.selectedBelts });
+    var deck = C.filterThrows(TECHS, { query: state.study.query, cats: state.cats, kyus: state.kyus });
     var srs = getSrs();
     var stats = getThrowStats();
     var now = Date.now();
@@ -1416,7 +1609,11 @@
     if (f === "due") deck = deck.filter(function (t) { return srs[t.name] && C.srsIsDue(srs[t.name], now); });
     else if (f === "review") deck = deck.filter(function (t) { return srs[t.name] && srs[t.name].flag === "review"; });
     else if (f === "unseen") deck = deck.filter(function (t) { return !srs[t.name] && !stats[t.name]; });
-    return deck;
+    // belt by belt: yellow first, the throws beyond the kyu exam last
+    // (sort is stable, so each grade keeps throws → chokes → locks → falls)
+    return deck.slice().sort(function (a, b) {
+      return KYU_KEYS.indexOf(kyuOf(a)) - KYU_KEYS.indexOf(kyuOf(b));
+    });
   }
 
   function refreshStudy(keepIndex) {
@@ -1462,6 +1659,7 @@
       card.hidden = true;
       empty.hidden = false;
       $("studyCounts").textContent = "0 cards";
+      $("lookupLink").hidden = true;
       return;
     }
     card.hidden = false;
@@ -1472,10 +1670,16 @@
     var front = $("cardFront");
     var back = $("cardBack");
 
+    var gif = !!t.img;
     var frontInner;
-    if (s.front === "visual") {
-      frontInner = '<img class="throw-gif" src="' + esc(t.img) +
-        '" alt="Animated demonstration of a judo throw — flip the card for the name" />';
+    if (s.front === "visual" && hasMedia(t)) {
+      frontInner = mediaHtml(t, gif
+        ? "Animated demonstration of a judo throw — flip the card for the name"
+        : "Photo of a judo technique — flip the card for the name");
+    } else if (s.front === "visual") {
+      // photos not added yet — prompt with the meaning so the card still works
+      frontInner = '<span class="front-word">' + esc(t.english) +
+        '<span class="photo-soon">photos coming soon</span></span>';
     } else if (s.front === "name") {
       frontInner = '<span class="front-word">' + esc(t.name) +
         '<span class="kanji-sub" lang="ja">' + esc(t.kanji) + "</span></span>";
@@ -1484,23 +1688,30 @@
     }
     var touchy = window.matchMedia("(pointer: coarse)").matches;
     front.innerHTML =
-      '<span class="belt-badge">' + beltBadgeHtml(t) + "</span>" +
+      labelsHtml(t) +
       '<span class="card-count">' + count + "</span>" +
       frontInner +
       '<span class="face-hint">' + (touchy ? "tap to flip · swipe for next" : "tap / space to flip") + "</span>";
 
     back.innerHTML =
-      '<span class="belt-badge">' + beltBadgeHtml(t) + "</span>" +
+      labelsHtml(t) +
       '<span class="card-count">' + count + "</span>" +
-      (s.front !== "visual" ? '<img class="throw-gif" src="' + esc(t.img) + '" alt="Animation of ' + esc(t.name) + '" />' : "") +
+      (s.front !== "visual" ? mediaHtml(t, (gif ? "Animation of " : "Photo of ") + t.name) : "") +
       '<span class="back-name">' + esc(t.name) + "</span>" +
       '<span class="back-kanji" lang="ja">' + esc(t.kanji) + "</span>" +
       '<span class="back-english">' + esc(t.english) + "</span>" +
-      '<span class="back-group">' + esc(t.group) + " · " + esc(BELT_META[t.belt].sub) + "</span>" +
-      (t.atja ? '<span class="back-atja">' + atjaHtml(t) + "</span>" : "") +
+      factsHtml(t) +
+      (t.note ? '<span class="term-note">' + esc(t.note) + "</span>" : "") +
+      refHtml(t) +
       '<span class="back-stats">' + studyStatsPills(t) + "</span>";
 
     card.classList.toggle("flipped", s.flipped);
+    card.setAttribute("aria-label", cardLabel(t, s, count));
+    announceStudy(cardLabel(t, s, count));
+
+    card.querySelectorAll("img.throw-photo").forEach(attachImgRetry);
+    tagPhotoShapes(card);
+    attachImgRetry(front.querySelector("img.throw-gif"));    card.classList.toggle("flipped", s.flipped);
     card.setAttribute("aria-label", cardLabel(t, s, count));
     announceStudy(cardLabel(t, s, count));
 
@@ -1514,8 +1725,12 @@
 
     updateStudyCounts();
 
-    var next = deck[s.index + 1];
-    if (next) { var pre = new Image(); pre.src = next.img; }
+    // "more pictures" opens an image search for the card on screen
+    var look = $("lookupLink");
+    look.href = lookupUrl(t);
+    look.hidden = false;
+
+    preloadMedia(deck[s.index + 1]);
   }
 
   function updateStudyCounts() {
@@ -1533,13 +1748,13 @@
   /* the accessible name must describe the VISIBLE face, not a generic label */
   function cardLabel(t, s, count) {
     if (s.flipped) {
-      return t.name + ", " + t.kanji + ", " + t.english + ". " + t.group +
-        ", " + BELT_META[t.belt].sub + (t.atja ? ". " + atjaText(t) : "") + " — press to flip back";
+      return t.name + ", " + t.kanji + ", " + t.english + ". " + groupLine(t) +
+        (t.atja ? ". " + atjaText(t) : "") + (t.note ? ". " + t.note : "") + " — press to flip back";
     }
     var front =
       s.front === "name" ? t.name + ", " + t.kanji :
-      s.front === "english" ? t.english :
-      "animation of a throw";
+      s.front === "english" || !hasMedia(t) ? t.english :
+      t.img ? "animation of a throw" : "photos of a " + catOf(t).noun;
     return "Card " + count + ": " + front + " — press to flip";
   }
 
@@ -1639,67 +1854,118 @@
     }, 280);
   }
 
-  /* ═══════════ Library ═══════════ */
+  /* ═══════════ Library ═══════════
+     Every card, grouped three ways: by the kyu grade it is tested at
+     (the default — "what do I need for my next belt?"), by technique
+     category, or by the Kodokan gokyo group. Each section can be
+     quizzed on its own. */
+
+  function librarySections(by) {
+    var catSection = function (c) {
+      return { label: c.label, sub: c.sub, dot: colorDot(c.color), has: function (t) { return t.cat === c.key; } };
+    };
+    if (by === "cat") return CATEGORIES.map(catSection);
+    if (by === "gokyo") {
+      return BELT_ORDER.map(function (belt) {
+        return {
+          label: BELT_META[belt].label, sub: BELT_META[belt].sub,
+          dot: '<span class="dot" data-belt="' + esc(belt) + '" aria-hidden="true"></span>',
+          has: function (t) { return t.belt === belt; }
+        };
+      }).concat(CATEGORIES.filter(function (c) { return c.key !== "nage"; }).map(catSection));
+    }
+    return KYU_GROUPS.map(function (g) {
+      return { label: g.label, sub: g.sub, dot: colorDot(g.color), has: function (t) { return kyuOf(t) === g.kyu; } };
+    });
+  }
+
+  function libraryTile(t, by, stats, srs, now) {
+    var s = stats[t.name];
+    var e = srs[t.name];
+    var badges = "";
+    if (s && s.seen) {
+      var pct = Math.round((s.correct / s.seen) * 100);
+      var cls = pct < 50 ? "bad" : pct < 80 ? "mid" : "good";
+      badges += '<span class="acc-pill ' + cls + '">' + pct + "%</span>";
+    }
+    if (e && C.srsIsDue(e, now)) badges += '<span class="pill">due</span>';
+    // the section heading already says one thing about the card — the tile adds the other
+    var g = KYU_BY_KEY[kyuOf(t)];
+    var tag = by === "kyu"
+      ? (t.cat !== "nage" ? catOf(t).noun : "")
+      : (kyuOf(t) && g ? g.label + " · " + g.sub : "");
+    var tile = document.createElement("button");
+    tile.className = "throw-tile";
+    tile.setAttribute("aria-label", t.name + ", " + t.english + (tag ? ", " + tag : "") + " — view details");
+    tile.innerHTML =
+      "<span><span class=\"t-name\">" + esc(t.name) +
+      '<span class="t-kanji" lang="ja">' + esc(t.kanji) + "</span></span>" +
+      '<span class="t-english" style="display:block;">' + esc(t.english) + "</span>" +
+      (tag ? '<span class="t-tag">' + (by !== "kyu" && g ? colorDot(g.color) : "") + esc(tag) + "</span>" : "") +
+      "</span>" +
+      '<span class="t-badges">' + badges + "</span>";
+    tile.addEventListener("click", function () { openThrowDetail(t.name); });
+    return tile;
+  }
+
+  /* quiz exactly the cards a Library section is showing, in the Home quiz mode */
+  function quizSection(items) {
+    var deck = state.mode === "smart"
+      ? C.buildSmartDeck(C.shuffle(items), getSrs(), getThrowStats(), "all", Date.now())
+      : C.buildDeck(items, "all");
+    startQuiz({ deck: deck, returnTo: "library", replay: true });
+  }
 
   function renderLibrary() {
     var host = $("libraryGroups");
     var q = state.libraryQuery;
-    var matches = C.filterThrows(THROWS, { query: q, belts: null });
-    $("libraryCount").textContent = matches.length + " of " + TOTAL + " throws";
+    var by = state.libraryGroup;
+    var matches = C.filterThrows(TECHS, { query: q });
+    $("libraryCount").textContent = matches.length + " of " + TOTAL + " techniques";
     host.innerHTML = "";
     var stats = getThrowStats();
     var srs = getSrs();
     var now = Date.now();
 
-    BELT_ORDER.forEach(function (belt) {
-      var items = matches.filter(function (t) { return t.belt === belt; });
+    librarySections(by).forEach(function (sec) {
+      var items = matches.filter(sec.has);
       if (!items.length) return;
-      var meta = BELT_META[belt];
       var section = document.createElement("section");
-      section.setAttribute("aria-label", meta.label);
+      section.setAttribute("aria-label", sec.label + ", " + sec.sub);
       var grid = document.createElement("div");
       grid.className = "library-grid";
-      items.forEach(function (t) {
-        var s = stats[t.name];
-        var e = srs[t.name];
-        var badges = "";
-        if (s && s.seen) {
-          var pct = Math.round((s.correct / s.seen) * 100);
-          var cls = pct < 50 ? "bad" : pct < 80 ? "mid" : "good";
-          badges += '<span class="acc-pill ' + cls + '">' + pct + "%</span>";
-        }
-        if (e && C.srsIsDue(e, now)) badges += '<span class="pill">due</span>';
-        var tile = document.createElement("button");
-        tile.className = "throw-tile";
-        tile.setAttribute("aria-label", t.name + ", " + t.english + " — view details");
-        tile.innerHTML =
-          "<span><span class=\"t-name\">" + esc(t.name) +
-          '<span class="t-kanji" lang="ja">' + esc(t.kanji) + "</span></span>" +
-          '<span class="t-english" style="display:block;">' + esc(t.english) + "</span></span>" +
-          '<span class="t-badges">' + badges + "</span>";
-        tile.addEventListener("click", function () { openThrowDetail(t.name); });
-        grid.appendChild(tile);
-      });
-      var beltThrows = THROWS.filter(function (t) { return t.belt === belt; });
-      var mastered = C.masteredCount(stats, beltThrows);
-      var pctMastered = beltThrows.length ? Math.round((mastered / beltThrows.length) * 100) : 0;
-      section.innerHTML =
-        '<h2 class="library-group-title"><span class="dot" data-belt="' + belt + '" aria-hidden="true" style="width:12px;height:12px;border-radius:50%;"></span>' +
-        esc(meta.label) + ' <span class="sub">' + esc(meta.sub) + " · " + items.length + " throws</span>" +
-        '<span class="mastery-wrap" title="' + mastered + " of " + beltThrows.length + ' mastered">' +
+      items.forEach(function (t) { grid.appendChild(libraryTile(t, by, stats, srs, now)); });
+
+      var all = TECHS.filter(sec.has);
+      var mastered = C.masteredCount(stats, all);
+      var pctMastered = all.length ? Math.round((mastered / all.length) * 100) : 0;
+      var head = document.createElement("div");
+      head.className = "library-group-head";
+      head.innerHTML =
+        '<h2 class="library-group-title">' + sec.dot +
+        esc(sec.label) + ' <span class="sub">' + esc(sec.sub) + " · " + items.length + " " + nounFor(items, items.length) + "</span>" +
+        '<span class="mastery-wrap" title="' + mastered + " of " + all.length + ' mastered">' +
         '<span class="mastery-bar" aria-hidden="true"><span style="width:' + pctMastered + '%"></span></span>' +
-        '<span class="sub">' + mastered + "/" + beltThrows.length + "</span></span></h2>";
+        '<span class="sub">' + mastered + "/" + all.length + "</span></span></h2>";
+      var quizBtn = document.createElement("button");
+      quizBtn.className = "btn ghost small";
+      quizBtn.textContent = "▶ Quiz these";
+      quizBtn.setAttribute("aria-label", "Quiz the " + items.length + " " + nounFor(items, items.length) +
+        " in " + sec.label + ", " + sec.sub);
+      quizBtn.addEventListener("click", function () { quizSection(items); });
+      head.appendChild(quizBtn);
+      section.appendChild(head);
       section.appendChild(grid);
       host.appendChild(section);
     });
 
     if (!matches.length) {
-      host.innerHTML = '<div class="empty-note card panel">No throws match "' + esc(q) + '".</div>';
+      host.innerHTML = '<div class="empty-note card panel">No techniques match "' + esc(q) + '".</div>';
     }
   }
 
   /* ═══════════ Terms (vocabulary flashcards + glossary) ═══════════
-     General judo language, not throws: no images, no belts, no SRS.
+     General judo language, not techniques: no images, no kyu grades.
      A lightweight flip-card deck plus a grouped glossary, filterable
      by category and searchable. Pure logic lives in core.filterTerms. */
 
@@ -2059,10 +2325,10 @@
     ));
   }
 
-  /* ═══════════ Throw detail modal ═══════════ */
+  /* ═══════════ Technique detail modal ═══════════ */
 
   function openThrowDetail(name) {
-    var t = THROW_BY_NAME[name];
+    var t = TECH_BY_NAME[name];
     if (!t) return;
     var s = getThrowStats()[name];
     var e = getSrs()[name];
@@ -2071,16 +2337,22 @@
     var srsTxt = e
       ? "Box " + e.box + "/5" + (C.srsIsDue(e, Date.now()) ? " · due now" : "")
       : "not scheduled";
+    var gif = !!t.img;
+    var media = mediaHtml(t, (gif ? "Animation of " : "Photo of ") + t.name) ||
+      '<span class="photo-soon-box"><span lang="ja">' + esc(t.kanji) + "</span>photos coming soon</span>";
     openModal(t.name, (
-      '<div class="detail-hero"><span class="belt-badge">' + beltBadgeHtml(t) + "</span>" +
-      '<div class="media-controls"><button type="button" class="btn small icon-btn" id="detailPauseBtn" aria-pressed="false" aria-label="Pause animation"><span aria-hidden="true">⏸</span></button></div>' +
-      '<img src="' + esc(t.img) + '" alt="Animation of ' + esc(t.name) + '" /></div>' +
+      '<div class="detail-hero' + (gif ? "" : " stills") + '">' + labelsHtml(t) +
+      (gif ? '<div class="media-controls"><button type="button" class="btn small icon-btn" id="detailPauseBtn" aria-pressed="false" aria-label="Pause animation"><span aria-hidden="true">⏸</span></button></div>' : "") +
+      media + "</div>" +
       '<div class="detail-names">' +
       '<div class="d-name">' + esc(t.name) + "</div>" +
       '<div class="d-kanji" lang="ja">' + esc(t.kanji) + "</div>" +
       '<div class="d-english">' + esc(t.english) + "</div>" +
-      '<div class="muted small" style="margin-top:6px;">' + esc(t.group) + " · " + esc(BELT_META[t.belt].sub) + "</div>" +
-      (t.atja ? '<div class="d-atja">' + atjaHtml(t) + "</div>" : "") +
+      factsHtml(t) +
+      (t.note ? '<p class="d-note">' + esc(t.note) + "</p>" : "") +
+      (t.ref ? '<div class="d-ref">' + refHtml(t) +
+        '<a href="' + esc(t.ref.url) + '" target="_blank" rel="noopener">Source: Wikimedia Commons ↗</a></div>' : "") +
+      '<a class="d-lookup" href="' + esc(lookupUrl(t)) + '" target="_blank" rel="noopener">🔎 More pictures of ' + esc(t.name) + " ↗</a>" +
       "</div>" +
       '<div class="detail-stats">' +
       '<div class="metric"><span>Accuracy</span><b>' + acc + "</b></div>" +
@@ -2088,8 +2360,10 @@
       '<div class="metric"><span>Spaced Repetition</span><b>' + esc(srsTxt) + "</b></div>" +
       "</div>"
     ));
-    var heroImg = document.querySelector(".detail-hero img");
-    attachImgRetry(heroImg);
+    document.querySelectorAll(".detail-hero img").forEach(attachImgRetry);
+    tagPhotoShapes($("modalBody"));
+    if (!gif) return; // still photos: nothing to pause
+    var heroImg = document.querySelector(".detail-hero img.throw-gif");
     var heroPaused = reducedMotion.matches;
     var applyHero = function () {
       if (heroPaused) freezeGifWhenReady(heroImg); else unfreezeGifElement(heroImg);
@@ -2139,12 +2413,13 @@
         Object.keys(KEY).forEach(function (k) { storage.del(KEY[k]); });
         // the Ippon Toss mini-game keeps its own store — a full erase must take it too
         try { localStorage.removeItem("judoGame.ipponToss.v1"); } catch (e) { /* fine */ }
-        state.selectedBelts = new Set(BELT_ORDER);
+        state.cats = new Set(CAT_KEYS);
+        state.kyus = new Set(KYU_KEYS);
         state.mode = "image-to-name";
         state.length = "10";
         state.autoNext = false;
         $("lengthSelect").value = "10";
-        renderBeltChips();
+        renderFilterChips();
         renderModeCards();
         closeModal();
         showView("home");
@@ -2192,7 +2467,7 @@
     $("deleteEntryBtn").addEventListener("click", function () {
       showConfirm({
         title: "Delete this test?",
-        message: "This removes the entry from history. Per-throw stats are kept.",
+        message: "This removes the entry from history. Per-technique stats are kept.",
         okLabel: "Delete",
         danger: true
       }).then(function (yes) {
@@ -2206,6 +2481,21 @@
   }
 
   /* ═══════════ Export / import ═══════════ */
+
+  /* Chokes, arm locks and breakfalls used to be glossary terms: carry any
+     progress on them over to the picture cards that replaced them. */
+  function migrateMovedTerms() {
+    var stats = C.migrateMovedTerms(getTermStats(), getThrowStats(), DATA.MOVED_TERMS);
+    if (stats.changed) {
+      storage.set(KEY.termStats, stats.terms);
+      storage.set(KEY.throws, stats.techniques);
+    }
+    var srs = C.migrateMovedTerms(getTermSrs(), getSrs(), DATA.MOVED_TERMS);
+    if (srs.changed) {
+      storage.set(KEY.termSrs, srs.terms);
+      storage.set(KEY.srs, srs.techniques);
+    }
+  }
 
   function exportData() {
     var payload = {
@@ -2251,21 +2541,26 @@
       if (data.termStats !== undefined) storage.set(KEY.termStats, C.sanitizeThrowStats(data.termStats));
       if (data.termSrs !== undefined) storage.set(KEY.termSrs, C.sanitizeSrs(data.termSrs));
       storage.set(KEY.activity, C.sanitizeActivity(data.activity));
+      // an older backup may still hold chokes/locks/breakfalls as term progress
+      migrateMovedTerms();
       // exports include prefs — restore them too, then reflect them in the UI
       if (data.prefs) {
-        var sp = C.sanitizePrefs(data.prefs, Object.keys(MODES), BELT_ORDER);
+        var sp = C.sanitizePrefs(data.prefs, Object.keys(MODES), CAT_KEYS, KYU_KEYS);
         sp.autoNext = !!data.prefs.autoNext; // sanitizePrefs doesn't carry this one
         storage.set(KEY.prefs, sp);
         state.mode = sp.mode;
-        state.selectedBelts = new Set(sp.belts);
+        state.cats = new Set(sp.cats);
+        state.kyus = new Set(sp.kyus);
         state.length = sp.length;
         state.autoNext = sp.autoNext;
         state.study.front = sp.studyFront;
+        state.libraryGroup = sp.libraryGroup;
         currentThemePref = sp.theme;
         $("lengthSelect").value = sp.length;
         $("studyFront").value = sp.studyFront;
+        $("libraryGroup").value = sp.libraryGroup;
         applyTheme();
-        renderBeltChips();
+        renderFilterChips();
         renderModeCards();
       }
       closeModal();
@@ -2415,9 +2710,9 @@
     cancelPendingMark();
     var s = state.study;
     s.shuffled = true;
-    // record a stable order over ALL throws so later filter changes keep it
+    // record a stable order over ALL cards so later filter changes keep it
     s.order = {};
-    C.shuffle(THROWS).forEach(function (t, i) { s.order[t.name] = i; });
+    C.shuffle(TECHS).forEach(function (t, i) { s.order[t.name] = i; });
     s.deck = s.deck.slice().sort(function (a, b) { return s.order[a.name] - s.order[b.name]; });
     s.index = 0;
     s.flipped = false;
@@ -2464,12 +2759,14 @@
     $("startBtn").addEventListener("click", function () { startQuiz(); });
     $("dueCard").addEventListener("click", drillDue);
     $("selectAllBtn").addEventListener("click", function () {
-      state.selectedBelts = new Set(BELT_ORDER);
-      renderBeltChips(); savePrefs(); updateStartButton();
+      state.cats = new Set(CAT_KEYS);
+      state.kyus = new Set(KYU_KEYS);
+      renderFilterChips(); savePrefs(); updateStartButton();
     });
     $("clearBtn").addEventListener("click", function () {
-      state.selectedBelts = new Set();
-      renderBeltChips(); savePrefs(); updateStartButton();
+      state.cats = new Set();
+      state.kyus = new Set();
+      renderFilterChips(); savePrefs(); updateStartButton();
     });
     $("lengthSelect").addEventListener("change", function (e) {
       state.length = e.target.value;
@@ -2498,9 +2795,14 @@
     $("restartBtn").addEventListener("click", function () {
       // "again" replays what the user just did: a due drill re-drills what is
       // still due, a terms quiz replays the SAME terms (never the Terms tab's
-      // current filters, which may have changed or be empty), and a throws
-      // quiz draws a fresh one from the Home setup as it always has
+      // current filters, which may have changed or be empty), a Library
+      // section replays that section, and a Home quiz draws a fresh one from
+      // the Home setup as it always has
       if (lastQuiz.kind === "due") { drillDue(); return; }
+      if (lastQuiz.replay) {
+        var same = lastQuiz.names.map(function (n) { return TECH_BY_NAME[n]; }).filter(Boolean);
+        if (same.length) { startQuiz({ deck: C.shuffle(same), returnTo: quizReturnView, replay: true }); return; }
+      }
       if (lastQuiz.kind === "terms") {
         var pool = lastQuiz.names.map(function (n) { return TERM_BY_NAME[n]; }).filter(Boolean);
         startQuiz({
@@ -2571,6 +2873,11 @@
       state.libraryQuery = e.target.value;
       renderLibrary();
     });
+    $("libraryGroup").addEventListener("change", function (e) {
+      state.libraryGroup = e.target.value;
+      savePrefs();
+      renderLibrary();
+    });
 
     // modals
     $("modal").addEventListener("click", function (e) {
@@ -2621,8 +2928,10 @@
 
   function init() {
     applyTheme();
+    migrateMovedTerms();
     $("lengthSelect").value = state.length;
-    renderBeltChips();
+    $("libraryGroup").value = state.libraryGroup;
+    renderFilterChips();
     renderModeCards();
     renderTermCatChips();
     wire();

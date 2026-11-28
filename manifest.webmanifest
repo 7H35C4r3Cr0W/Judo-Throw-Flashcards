@@ -1,7 +1,7 @@
 {
   "name": "Judo Throws — Flashcards & Quiz",
   "short_name": "Judo Throws",
-  "description": "Study the 47 throws of Kodokan Judo — flashcards, quizzes, and spaced repetition.",
+  "description": "Study 70 judo techniques by kyu grade — throws, chokes, arm locks and breakfalls — with flashcards, quizzes, and spaced repetition.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

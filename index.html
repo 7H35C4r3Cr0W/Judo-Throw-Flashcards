@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="description" content="Study 53 throws of Kodokan Judo — flashcards, quizzes, and spaced repetition. Works offline." />
+<meta name="description" content="Study 70 judo techniques — 53 Kodokan throws plus the chokes, arm locks and breakfalls of the kyu exam — with flashcards, quizzes, and spaced repetition. Works offline." />
 <meta name="theme-color" content="#0c0e13" />
 <title>Judo Throws — Flashcards &amp; Quiz</title>
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
@@ -19,7 +19,7 @@
         <span class="brand-mark" aria-hidden="true">柔</span>
         <span>
           <span class="brand-title">Judo Throws</span>
-          <span class="subtitle">Gokyo, Habukareta &amp; Shinmeisho · 53 throws</span>
+          <span class="subtitle">Throws, chokes, arm locks &amp; breakfalls · 70 techniques</span>
         </span>
       </button>
 
@@ -44,10 +44,16 @@
       <section class="setup-panel" aria-labelledby="setupTitle">
         <h2 id="setupTitle" class="visually-hidden">Quiz setup</h2>
         <div class="setup-row">
-          <div>
-            <div class="setup-title" id="beltGroupLabel">Belt / Group</div>
-            <div class="chip-row" id="beltChips" role="group" aria-labelledby="beltGroupLabel"></div>
-            <p class="muted small" id="beltHint" hidden>Select at least one group to start.</p>
+          <div class="filter-groups">
+            <div>
+              <div class="setup-title" id="catGroupLabel">Technique</div>
+              <div class="chip-row" id="catChips" role="group" aria-labelledby="catGroupLabel"></div>
+            </div>
+            <div>
+              <div class="setup-title" id="kyuGroupLabel">Kyu grade</div>
+              <div class="chip-row" id="kyuChips" role="group" aria-labelledby="kyuGroupLabel"></div>
+            </div>
+            <p class="muted small" id="filterHint" role="status" hidden></p>
           </div>
           <div>
             <div class="setup-title" id="modeGroupLabel">Quiz Mode</div>
@@ -59,7 +65,7 @@
               <select id="lengthSelect">
                 <option value="10" selected>10 questions</option>
                 <option value="20">20 questions</option>
-                <option value="all">All selected throws</option>
+                <option value="all">Everything selected</option>
               </select>
             </div>
             <div class="grow"></div>
@@ -83,15 +89,15 @@
           <div class="stat-sub" id="lt-acc-sub">across all questions</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Throws Mastered</div>
-          <div class="stat-value" id="lt-mastered">0 / 53</div>
+          <div class="stat-label">Techniques Mastered</div>
+          <div class="stat-value" id="lt-mastered">0 / 70</div>
           <div class="stat-sub">≥80% over 3+ attempts</div>
         </div>
-        <!-- combined: throws + terms due; one tap drills whatever is due -->
+        <!-- combined: techniques + terms due; one tap drills whatever is due -->
         <button type="button" class="stat-card" id="dueCard">
           <span class="stat-label">Due for Review</span>
           <span class="stat-value" id="lt-due">0</span>
-          <span class="stat-sub" id="lt-due-sub">throws &amp; terms</span>
+          <span class="stat-sub" id="lt-due-sub">techniques &amp; terms</span>
         </button>
       </section>
 
@@ -106,7 +112,7 @@
         </div>
         <div class="card panel">
           <div class="panel-header">
-            <h2 class="panel-title-h3">Throws to Focus On</h2>
+            <h2 class="panel-title-h3">Techniques to Focus On</h2>
             <button class="btn ghost small" id="drillFocusBtn" hidden>🎯 Drill these</button>
           </div>
           <div id="focusList"></div>
@@ -149,12 +155,15 @@
 
     <!-- ═══════════════ STUDY VIEW ═══════════════ -->
     <div id="studyView" class="view" hidden>
+      <div class="study-filters">
+        <div class="chip-row" id="studyCatChips" role="group" aria-label="Technique"></div>
+        <div class="chip-row" id="studyKyuChips" role="group" aria-label="Kyu grade"></div>
+      </div>
       <div class="study-toolbar">
-        <div class="chip-row" id="studyBeltChips" role="group" aria-label="Belt groups"></div>
-        <div class="grow"></div>
         <div class="search-box">
-          <input type="search" id="studySearch" placeholder="Search throws… try “6th kyu”" aria-label="Search throws by name, meaning, or ATJA kyu grade" />
+          <input type="search" id="studySearch" placeholder="Search… try “dai ikkyo” or “juji”" aria-label="Search techniques by name, meaning, group, or kyu grade" />
         </div>
+        <div class="grow"></div>
         <select id="studyFilter" aria-label="Card filter">
           <option value="all" selected>All cards</option>
           <option value="due">Due for review</option>
@@ -162,7 +171,7 @@
           <option value="unseen">Not yet studied</option>
         </select>
         <select id="studyFront" aria-label="Card front">
-          <option value="visual" selected>Front: Animation</option>
+          <option value="visual" selected>Front: Picture</option>
           <option value="name">Front: Japanese</option>
           <option value="english">Front: English</option>
         </select>
@@ -171,13 +180,13 @@
       <div class="study-progress" aria-hidden="true"><div class="fill" id="studyFill"></div></div>
 
       <div class="study-stage" id="studyStage">
-        <button class="flashcard" id="flashcard" aria-label="Flashcard — press to flip">
+        <button class="flashcard fit" id="flashcard" aria-label="Flashcard — press to flip">
           <span class="face front" id="cardFront"></span>
           <span class="face back" id="cardBack"></span>
         </button>
         <div class="study-empty card panel" id="studyEmpty" hidden>
           <h2 class="panel-title-h3">No cards match</h2>
-          <p class="muted">Adjust the belt groups, search, or filter above.</p>
+          <p class="muted">Adjust the technique types, kyu grades, search, or filter above.</p>
         </div>
       </div>
 
@@ -192,6 +201,7 @@
         <button class="btn know" id="knowBtn">✓ I know this</button>
         <button class="btn review" id="reviewBtn">↻ Needs review</button>
         <span class="pill" id="studyCounts" aria-live="polite"></span>
+        <a class="btn ghost small" id="lookupLink" href="#" target="_blank" rel="noopener" hidden>🔎 More pictures ↗</a>
       </div>
       <span class="visually-hidden" id="studyLive" aria-live="polite"></span>
     </div>
@@ -202,6 +212,11 @@
         <div class="search-box">
           <input type="search" id="librarySearch" placeholder="Search by name, kanji, meaning, or kyu…" aria-label="Search library" />
         </div>
+        <select id="libraryGroup" aria-label="Group the library by">
+          <option value="kyu" selected>Group: Kyu grade</option>
+          <option value="cat">Group: Technique type</option>
+          <option value="gokyo">Group: Gokyo group</option>
+        </select>
         <div class="grow"></div>
         <span class="pill" id="libraryCount" aria-live="polite"></span>
       </div>
@@ -212,7 +227,7 @@
     <div id="termsView" class="view" hidden>
       <div class="terms-intro">
         <h2 class="panel-title-h3" style="margin:0;">Judo vocabulary</h2>
-        <p class="muted small" style="margin:4px 0 0;">The language of the dojo — commands, the phases of a throw, breakfalls, stances and footwork, the words every throw's name is built from, the waza families, and contest scoring. Flip the cards, or switch to the glossary to browse.</p>
+        <p class="muted small" style="margin:4px 0 0;">The language of the dojo — commands, the phases of a throw, stances and footwork, the words every throw's name is built from, the waza families, pins, and contest scoring. Flip the cards, or switch to the glossary to browse.</p>
       </div>
 
       <div class="study-toolbar">
@@ -294,11 +309,11 @@
 
       <section class="card quiz-card">
         <div class="image-wrap" id="imageWrap">
-          <span class="belt-badge" id="beltBadge"></span>
-          <div class="img-loading"><div><div class="spinner" aria-hidden="true"></div>Loading animation…</div></div>
+          <span class="quiz-labels" id="beltBadge"></span>
+          <div class="img-loading"><div><div class="spinner" aria-hidden="true"></div>Loading…</div></div>
           <div class="img-error">
             <div>
-              The animation could not be loaded.
+              The picture could not be loaded.
               <span class="muted small" style="display:block;margin:4px 0 10px;">Check your connection and try again.</span>
               <button type="button" class="btn small" id="imgRetryBtn">↻ Try again</button>
             </div>
@@ -354,7 +369,7 @@
       </section>
       <section class="card panel" id="wrongPanel" hidden>
         <div class="panel-header"><h2 class="panel-title-h3">Review Wrong Answers</h2></div>
-        <p class="muted small" style="margin-top:0;" id="wrongHint">Tap a row to watch the full animation.</p>
+        <p class="muted small" style="margin-top:0;" id="wrongHint">Tap a row to see the technique again.</p>
         <div id="wrongList"></div>
       </section>
     </div>
@@ -366,13 +381,15 @@
       <span lang="ja">精力善用 · 自他共栄</span><br />
       Data &amp; animations from
       <a href="https://judo-caja.com/techniques.html" target="_blank" rel="noopener">judo-caja.com</a>
+      · Technique photos by CAJA · Reference pictures from
+      <a href="https://commons.wikimedia.org/wiki/Category:Judo_techniques" target="_blank" rel="noopener">Wikimedia Commons</a>
       · Photo via
       <a href="https://en.wikipedia.org/wiki/Kan%C5%8D_Jigor%C5%8D" target="_blank" rel="noopener">Wikipedia</a>
       · Works offline
     </footer>
   </div>
 
-  <!-- ═══════════════ MODAL (history / throw detail / help) ═══════════════ -->
+  <!-- ═══════════════ MODAL (history / technique detail / help) ═══════════════ -->
   <div id="modal" class="modal" hidden>
     <div class="modal-backdrop" data-close></div>
     <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle">

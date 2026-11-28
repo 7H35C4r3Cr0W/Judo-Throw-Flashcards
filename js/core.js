@@ -76,10 +76,12 @@
     return out;
   }
 
-  /* Distractors weighted toward confusable throws: shared name
-     stems (Osoto Gari / Osoto Guruma / Osoto Otoshi), the same
-     technique family (…Gari vs …Gake), and the same gokyo group.
-     Random distractors make questions trivially eliminable. */
+  /* Distractors weighted toward confusable techniques: the same
+     category above all (a choke is never offered against three
+     throws), then shared name stems (Osoto Gari / Osoto Guruma /
+     Osoto Otoshi), the same technique family (…Gari vs …Gake), the
+     same gokyo group and the same kyu grade. Random distractors make
+     questions trivially eliminable. */
   function pickSmartDistractors(pool, correct, n, keyFn, rng) {
     var random = rng || Math.random;
     var cTokens = correct.name.split(" ");
@@ -96,7 +98,10 @@
       if (toks[0] === cFirst) score += 2;
       if (toks[toks.length - 1] === cLast) score += 2;
       if (t.group === correct.group) score += 1;
-      if (t.belt === correct.belt) score += 1;
+      if (t.belt && t.belt === correct.belt) score += 1;
+      if (kyuOf(t) && kyuOf(t) === kyuOf(correct)) score += 1;
+      // outweighs everything else combined: other categories only fill gaps
+      if ((t.cat || "nage") === (correct.cat || "nage")) score += 10;
       scored.push({ t: t, score: score + random() * 1.5 }); // jitter keeps options varied
     }
     scored.sort(function (a, b) { return b.score - a.score; });
@@ -215,11 +220,11 @@
     return n;
   }
 
-  /* Subtitle for the Home "Due for Review" tile: the throws/terms
+  /* Subtitle for the Home "Due for Review" tile: the techniques/terms
      split behind the combined count. */
   function fmtDueBreakdown(throwsDue, termsDue) {
     if (!throwsDue && !termsDue) return "all caught up";
-    var a = throwsDue + (throwsDue === 1 ? " throw" : " throws");
+    var a = throwsDue + (throwsDue === 1 ? " technique" : " techniques");
     var b = termsDue + (termsDue === 1 ? " term" : " terms");
     if (throwsDue && termsDue) return a + " · " + b;
     return (throwsDue ? a : b) + " · tap to drill";
@@ -291,9 +296,10 @@
     return out;
   }
 
-  /* A belt group added after the user saved their selection: if they had
-     every group they knew about selected, select the new ones too, so new
-     throws aren't silently hidden. A deliberate partial selection is kept. */
+  /* A filter option (technique category, kyu group) added after the user
+     saved their selection: if they had every option they knew about
+     selected, select the new ones too, so new cards aren't silently
+     hidden. A deliberate partial selection is kept. */
   function mergeNewBelts(selected, seen, all) {
     var fresh = all.filter(function (b) { return seen.indexOf(b) === -1; });
     if (!fresh.length) return selected.slice();
@@ -301,18 +307,46 @@
     return hadAll ? selected.concat(fresh.filter(function (b) { return selected.indexOf(b) === -1; })) : selected.slice();
   }
 
-  function sanitizePrefs(raw, validModes, validBelts) {
+  /* validCats / validKyus are the filter-chip keys (CATEGORIES keys and
+     KYU_GROUPS kyu numbers). A missing list means "everything selected" —
+     which is also how prefs saved before the filters existed are read. */
+  function sanitizePrefs(raw, validModes, validCats, validKyus) {
     var p = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-    var belts = Array.isArray(p.belts)
-      ? p.belts.filter(function (b) { return validBelts.indexOf(b) !== -1; })
-      : validBelts.slice();
+    var pick = function (list, valid) {
+      return Array.isArray(list)
+        ? valid.filter(function (k) { return list.indexOf(k) !== -1; })
+        : valid.slice();
+    };
     return {
       mode: validModes.indexOf(p.mode) !== -1 ? p.mode : "image-to-name",
-      belts: belts,
+      cats: pick(p.cats, validCats || []),
+      kyus: pick(p.kyus, validKyus || []),
       length: ["10", "20", "all"].indexOf(String(p.length)) !== -1 ? String(p.length) : "10",
       theme: p.theme === "light" || p.theme === "dark" ? p.theme : null,
-      studyFront: ["visual", "name", "english"].indexOf(p.studyFront) !== -1 ? p.studyFront : "visual"
+      studyFront: ["visual", "name", "english"].indexOf(p.studyFront) !== -1 ? p.studyFront : "visual",
+      libraryGroup: ["kyu", "cat", "gokyo"].indexOf(p.libraryGroup) !== -1 ? p.libraryGroup : "kyu"
     };
+  }
+
+  /* Terms that became technique cards keep their progress: each old
+     entry is copied to the card(s) that replaced it (never over progress
+     the card already has) and removed from the term store. Works for
+     both the stats and the spaced-repetition stores; returns new objects
+     and whether anything changed. */
+  function migrateMovedTerms(termStore, techStore, map) {
+    var from = {}, to = {}, changed = false, k;
+    for (k in termStore) if (Object.prototype.hasOwnProperty.call(termStore, k)) from[k] = termStore[k];
+    for (k in techStore) if (Object.prototype.hasOwnProperty.call(techStore, k)) to[k] = techStore[k];
+    Object.keys(map || {}).forEach(function (oldName) {
+      var entry = from[oldName];
+      if (!entry) return;
+      map[oldName].forEach(function (newName) {
+        if (!to[newName]) to[newName] = JSON.parse(JSON.stringify(entry));
+      });
+      delete from[oldName];
+      changed = true;
+    });
+    return { terms: from, techniques: to, changed: changed };
   }
 
   /* ── Typed-answer matching ─────────────────────────────────
@@ -370,6 +404,22 @@
     return true;
   }
 
+  /* A technique can go by more than one name (Ude Juji Gatame is usually
+     just "Juji Gatame"; Koho Ukemi is also Ushiro Ukemi). Any of them is
+     a correct typed answer — still never a name that belongs to a
+     different card. */
+  function answerNames(t) {
+    return [t.name].concat(Array.isArray(t.aka) ? t.aka : []);
+  }
+
+  function matchTechnique(input, t, all) {
+    var others = [];
+    (all || []).forEach(function (u) {
+      if (u !== t && u.name !== t.name) others = others.concat(answerNames(u));
+    });
+    return answerNames(t).some(function (n) { return matchAnswer(input, n, others, t.kanji); });
+  }
+
   /* ── Hints ─────────────────────────────────────────────────
      Level 1 masks the name ("O____ G___"); level 2 reveals every
      other letter ("O_o_o G_r_"). Word shape + initials first, more
@@ -424,7 +474,7 @@
   /* ── Study-deck filtering ────────────────────────────────── */
 
   /* ATJA kyu-exam tag as searchable text, so "6th kyu", "atja", the belt
-     colour ("yellow") or ATJA's own English name all find a throw. */
+     colour ("yellow") or ATJA's own English name all find a technique. */
   var ATJA_BELT = { 6: "yellow", 5: "orange", 4: "green", 3: "brown", 2: "brown", 1: "brown" };
   function atjaLabel(kyu) {
     var suf = kyu === 1 ? "st" : kyu === 2 ? "nd" : kyu === 3 ? "rd" : "th";
@@ -436,13 +486,27 @@
       t.atja.english).toLowerCase();
   }
 
+  /* a card's kyu-filter group: its ATJA grade, or 0 for "not on the kyu exam" */
+  function kyuOf(t) {
+    return t && t.atja && Number.isFinite(t.atja.kyu) ? t.atja.kyu : 0;
+  }
+
+  /* Filter the technique cards. Every option is optional:
+       query  free text — name, other names, meaning, kanji, group, ATJA tag
+       cats   Set of category keys (a card without .cat is a throw)
+       kyus   Set of kyu groups (see kyuOf)
+       belts  Set of gokyo belt keys (throws only carry one)
+     A null/undefined set means "no restriction"; an empty set matches nothing. */
   function filterThrows(throws, opts) {
     var q = (opts.query || "").trim().toLowerCase();
-    var belts = opts.belts; // Set or null = all
+    var belts = opts.belts, cats = opts.cats, kyus = opts.kyus;
     return throws.filter(function (t) {
       if (belts && !belts.has(t.belt)) return false;
+      if (cats && !cats.has(t.cat || "nage")) return false;
+      if (kyus && !kyus.has(kyuOf(t))) return false;
       if (!q) return true;
       return t.name.toLowerCase().indexOf(q) !== -1 ||
+        (Array.isArray(t.aka) && t.aka.join(" | ").toLowerCase().indexOf(q) !== -1) ||
         t.english.toLowerCase().indexOf(q) !== -1 ||
         (t.kanji && t.kanji.indexOf(opts.query.trim()) !== -1) ||
         t.group.toLowerCase().indexOf(q) !== -1 ||
@@ -514,8 +578,12 @@
     sanitizeSrs: sanitizeSrs,
     sanitizePrefs: sanitizePrefs,
     filterThrows: filterThrows,
+    kyuOf: kyuOf,
     atjaLabel: atjaLabel,
     mergeNewBelts: mergeNewBelts,
+    migrateMovedTerms: migrateMovedTerms,
+    answerNames: answerNames,
+    matchTechnique: matchTechnique,
     filterTerms: filterTerms,
     normalizeAnswer: normalizeAnswer,
     levenshtein: levenshtein,

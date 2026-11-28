@@ -12,7 +12,8 @@ const C = require("../js/core.js");
 const DATA = require("../js/data.js");
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-const { THROWS, BELT_ORDER, BELT_META, MODES, TERMS, TERM_CATEGORIES, ATJA_KYU } = DATA;
+const { THROWS, WAZA, TECHNIQUES, CATEGORIES, KYU_GROUPS, MOVED_TERMS,
+  BELT_ORDER, BELT_META, MODES, TERMS, TERM_CATEGORIES, ATJA_KYU } = DATA;
 
 /* ── Data integrity ─────────────────────────────────────────── */
 
@@ -49,6 +50,78 @@ test("data: belt ↔ group mapping is consistent", () => {
   }
 });
 
+test("data: 17 chokes, arm locks and breakfalls join the throws as 70 technique cards", () => {
+  assert.equal(WAZA.length, 17);
+  assert.equal(TECHNIQUES.length, 70);
+  assert.deepEqual(TECHNIQUES, THROWS.concat(WAZA));
+  const perCat = {};
+  for (const t of TECHNIQUES) perCat[t.cat] = (perCat[t.cat] || 0) + 1;
+  assert.deepEqual(perCat, { nage: 53, shime: 8, kansetsu: 5, ukemi: 4 });
+  assert.deepEqual(CATEGORIES.map((c) => c.key), ["nage", "shime", "kansetsu", "ukemi"]);
+  for (const c of CATEGORIES) {
+    assert.ok(c.label && c.sub && c.noun && c.color, `incomplete category: ${c.key}`);
+  }
+});
+
+test("data: the non-throw cards are complete, and unique against every other card", () => {
+  const names = new Set(), kanji = new Set(), english = new Set(), photos = new Set();
+  const labelOf = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.label]));
+  for (const t of TECHNIQUES) {
+    assert.ok(t.name && t.english && t.kanji && t.group, `incomplete entry: ${t.name}`);
+    for (const [set, v, what] of [[names, t.name.toLowerCase(), "name"], [kanji, t.kanji, "kanji"], [english, t.english.toLowerCase(), "english"]]) {
+      // unique meanings and kanji keep every multiple-choice question single-answer
+      assert.ok(!set.has(v), `duplicate ${what}: ${v}`);
+      set.add(v);
+    }
+  }
+  for (const t of WAZA) {
+    assert.notEqual(t.cat, "nage", `${t.name} is filed under throws`);
+    assert.equal(t.group, labelOf[t.cat], `${t.name}: group must be its category label`);
+    assert.equal(t.img, undefined, `${t.name}: photo cards carry .photos, not .img`);
+    assert.equal(t.belt, undefined, `${t.name}: gokyo belts are for throws only`);
+    assert.ok(Array.isArray(t.photos), `${t.name}: photos must be a list (empty until they are added)`);
+    assert.ok(t.photos.length >= 1 && t.photos.length <= 3, `${t.name}: expected 1–3 club photos`);
+    assert.ok(t.note && t.note.length > 20, `${t.name}: needs a how-it-is-done note`);
+    for (const ph of t.photos) {
+      assert.ok(existsSync(path.join(ROOT, ph)), `missing photo: ${ph}`);
+      assert.ok(!photos.has(ph), `photo used twice: ${ph}`);
+      photos.add(ph);
+    }
+    if (t.ref) {
+      // a reference picture must carry what its license needs: author, license, source page
+      assert.ok(existsSync(path.join(ROOT, t.ref.src)), `missing reference image: ${t.ref.src}`);
+      assert.ok(t.ref.by && t.ref.license && /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/.test(t.ref.url), `${t.name}: incomplete reference credit`);
+    }
+    for (const a of t.aka || []) {
+      assert.ok(!names.has(a.toLowerCase()), `${t.name}: alias "${a}" is another card's name`);
+    }
+  }
+});
+
+test("data: every card sits in exactly one kyu group, as the ATJA form grades it", () => {
+  const perKyu = {};
+  for (const t of TECHNIQUES) {
+    const k = C.kyuOf(t);
+    assert.ok(KYU_GROUPS.some((g) => g.kyu === k), `${t.name}: no kyu group ${k}`);
+    perKyu[k] = (perKyu[k] || 0) + 1;
+  }
+  assert.deepEqual(perKyu, { 0: 27, 1: 7, 2: 6, 3: 6, 4: 6, 5: 10, 6: 8 });
+  assert.deepEqual(KYU_GROUPS.map((g) => g.kyu), [6, 5, 4, 3, 2, 1, 0]);
+  // only throws exist outside the kyu exam
+  for (const t of WAZA) assert.ok(C.kyuOf(t) >= 1, `${t.name} has no kyu grade`);
+  // the katame-waza and ukemi rows of the exam form, grade by grade
+  const kyu = Object.fromEntries(WAZA.map((t) => [t.name, t.atja.kyu]));
+  assert.deepEqual(kyu, {
+    "Hadaka Jime": 6, "Nami Juji Jime": 5, "Kata Juji Jime": 5, "Gyaku Juji Jime": 5,
+    "Okuri Eri Jime": 4, "Kataha Jime": 3, "Ryote Jime": 2, "Sankaku Jime": 1,
+    "Ude Garami": 5, "Ude Gatame": 4, "Ude Juji Gatame": 3, "Ude Hiza Gatame": 2, "Ude Sankaku Gatame": 1,
+    "Koho Ukemi": 6, "Yoko Ukemi": 6, "Mae Ukemi": 5, "Zenpo Kaiten": 5
+  });
+  const by = (n) => WAZA.find((t) => t.name === n);
+  assert.equal(by("Kataha Jime").atja.english, "Single Shoulder Choke"); // the form's own wording
+  assert.equal(by("Zenpo Kaiten").atja.english, "Forward Rolls");
+});
+
 test("data: every referenced GIF exists on disk", () => {
   for (const t of THROWS) {
     assert.ok(existsSync(path.join(ROOT, t.img)), `missing file: ${t.img}`);
@@ -75,6 +148,10 @@ test("service worker: precache lists exist on disk and cover every data.js GIF",
   }
   for (const t of THROWS) {
     assert.ok(urls.includes(t.img), `data.js GIF not precached by sw.js: ${t.img}`);
+  }
+  for (const t of WAZA) {
+    for (const ph of t.photos) assert.ok(urls.includes(ph), `data.js photo not precached by sw.js: ${ph}`);
+    if (t.ref) assert.ok(urls.includes(t.ref.src), `reference image not precached by sw.js: ${t.ref.src}`);
   }
 });
 
@@ -165,6 +242,22 @@ test("pickSmartDistractors: distinct, excludes correct, prefers confusable throw
       t.group === osotoGari.group ||
       t.belt === osotoGari.belt;
     assert.ok(related, `${t.name} is unrelated to Osoto Gari`);
+  }
+});
+
+test("pickSmartDistractors: a choke, lock or breakfall is only offered against its own kind", () => {
+  for (const t of WAZA) {
+    for (let i = 0; i < 20; i++) {
+      const out = C.pickSmartDistractors(TECHNIQUES, t, 3, (x) => x.name);
+      assert.equal(out.length, 3);
+      assert.ok(out.every((x) => x.cat === t.cat), `${t.name} offered against ${out.map((x) => x.name)}`);
+    }
+  }
+  // …and a throw never gets a choke as a wrong answer, however alike the names
+  const kataGuruma = THROWS.find((t) => t.name === "Kata Guruma");
+  for (let i = 0; i < 50; i++) {
+    const out = C.pickSmartDistractors(TECHNIQUES, kataGuruma, 3, (x) => x.name);
+    assert.ok(out.every((x) => x.cat === "nage"));
   }
 });
 
@@ -315,11 +408,11 @@ test("SRS functions accept a keyFn so terms can be keyed by .term", () => {
   assert.equal(focus[0].t.term, "A");
 });
 
-test("fmtDueBreakdown: splits the combined due count into throws and terms", () => {
+test("fmtDueBreakdown: splits the combined due count into techniques and terms", () => {
   assert.equal(C.fmtDueBreakdown(0, 0), "all caught up");
-  assert.equal(C.fmtDueBreakdown(12, 5), "12 throws · 5 terms");
-  assert.equal(C.fmtDueBreakdown(1, 1), "1 throw · 1 term");
-  assert.equal(C.fmtDueBreakdown(3, 0), "3 throws · tap to drill");
+  assert.equal(C.fmtDueBreakdown(12, 5), "12 techniques · 5 terms");
+  assert.equal(C.fmtDueBreakdown(1, 1), "1 technique · 1 term");
+  assert.equal(C.fmtDueBreakdown(3, 0), "3 techniques · tap to drill");
   assert.equal(C.fmtDueBreakdown(0, 1), "1 term · tap to drill");
 });
 
@@ -399,23 +492,71 @@ test("sanitizeSrs: clamps box, validates flag", () => {
 
 test("sanitizePrefs: whitelists everything", () => {
   const modes = Object.keys(MODES);
+  const cats = CATEGORIES.map((c) => c.key);
+  const kyus = KYU_GROUPS.map((g) => g.kyu);
   const p = C.sanitizePrefs(
-    { mode: "hack", belts: ["Yellow", "Nope"], length: 15, theme: "sepia", studyFront: "x" },
-    modes, BELT_ORDER
+    { mode: "hack", cats: ["ukemi", "nope", "nage"], kyus: [6, 9, "5", 0], length: 15, theme: "sepia", studyFront: "x", libraryGroup: "zzz" },
+    modes, cats, kyus
   );
   assert.equal(p.mode, "image-to-name");
-  assert.deepEqual(p.belts, ["Yellow"]);
+  assert.deepEqual(p.cats, ["nage", "ukemi"]); // unknown keys dropped, canonical order
+  assert.deepEqual(p.kyus, [6, 0]);            // 9 and the string "5" are not kyu groups
   assert.equal(p.length, "10"); // 15 is not an allowed value → default
   assert.equal(p.theme, null);
   assert.equal(p.studyFront, "visual");
+  assert.equal(p.libraryGroup, "kyu");
 
-  const good = C.sanitizePrefs({ mode: "smart", length: "10", theme: "light", studyFront: "name" }, modes, BELT_ORDER);
+  const good = C.sanitizePrefs({ mode: "smart", length: "10", theme: "light", studyFront: "name", libraryGroup: "gokyo" }, modes, cats, kyus);
   assert.equal(good.mode, "smart");
   assert.equal(good.length, "10");
   assert.equal(good.theme, "light");
   assert.equal(good.studyFront, "name");
-  // no belts key → default to all belts
-  assert.deepEqual(good.belts, BELT_ORDER);
+  assert.equal(good.libraryGroup, "gokyo");
+  // no filter keys → everything selected. This is also how prefs saved before
+  // the category/kyu filters existed (they held a gokyo `belts` list) are read.
+  assert.deepEqual(good.cats, cats);
+  assert.deepEqual(good.kyus, kyus);
+  const legacy = C.sanitizePrefs({ belts: ["Yellow"] }, modes, cats, kyus);
+  assert.deepEqual(legacy.cats, cats);
+  assert.deepEqual(legacy.kyus, kyus);
+  assert.equal(legacy.belts, undefined);
+  // an explicitly empty selection stays empty
+  assert.deepEqual(C.sanitizePrefs({ cats: [], kyus: [] }, modes, cats, kyus).cats, []);
+});
+
+test("migrateMovedTerms: progress on a term follows it to the card that replaced it", () => {
+  const map = { "Hadaka-jime": ["Hadaka Jime"], "Juji-jime": ["Nami Juji Jime", "Kata Juji Jime"], "Mae ukemi": ["Mae Ukemi"] };
+  const terms = { "Hadaka-jime": { box: 3, due: 5 }, "Juji-jime": { box: 2, due: 9 }, "Hajime": { box: 4, due: 1 } };
+  const techs = { "Osoto Gari": { box: 5, due: 2 }, "Kata Juji Jime": { box: 1, due: 7 } };
+  const out = C.migrateMovedTerms(terms, techs, map);
+  assert.equal(out.changed, true);
+  assert.deepEqual(out.terms, { "Hajime": { box: 4, due: 1 } });          // ordinary terms untouched
+  assert.deepEqual(out.techniques["Hadaka Jime"], { box: 3, due: 5 });
+  assert.deepEqual(out.techniques["Nami Juji Jime"], { box: 2, due: 9 }); // one term → every card it became
+  assert.deepEqual(out.techniques["Kata Juji Jime"], { box: 1, due: 7 }); // never over the card's own progress
+  assert.deepEqual(out.techniques["Osoto Gari"], { box: 5, due: 2 });
+  assert.equal(out.techniques["Mae Ukemi"], undefined);                   // nothing to carry over
+  // inputs are not mutated, copies are independent, and a second run is a no-op
+  assert.ok(terms["Hadaka-jime"] && !techs["Hadaka Jime"]);
+  assert.notEqual(out.techniques["Hadaka Jime"], terms["Hadaka-jime"]);
+  const again = C.migrateMovedTerms(out.terms, out.techniques, map);
+  assert.equal(again.changed, false);
+  assert.deepEqual(again.techniques, out.techniques);
+  assert.deepEqual(C.migrateMovedTerms({}, {}, map), { terms: {}, techniques: {}, changed: false });
+});
+
+test("MOVED_TERMS: every old term is gone from the glossary and points at real cards", () => {
+  const terms = new Set(TERMS.map((t) => t.term));
+  const cards = new Set(WAZA.map((t) => t.name));
+  const targets = new Set();
+  for (const [oldName, names] of Object.entries(MOVED_TERMS)) {
+    assert.ok(!terms.has(oldName), `${oldName} is still a term`);
+    for (const n of names) {
+      assert.ok(cards.has(n), `${oldName} → unknown card ${n}`);
+      targets.add(n);
+    }
+  }
+  assert.equal(targets.size, 17, "all 17 new cards inherit from a term");
 });
 
 /* ── Typed-answer matching ──────────────────────────────────── */
@@ -458,6 +599,36 @@ test("matchAnswer: every throw matches itself and no other throw", () => {
         `${u.name} wrongly matches ${t.name}`);
     }
   }
+});
+
+test("matchTechnique: every card answers to its own names and to no other card's", () => {
+  for (const t of TECHNIQUES) {
+    for (const n of C.answerNames(t)) {
+      assert.ok(C.matchTechnique(n, t, TECHNIQUES), `${t.name} rejects its own name "${n}"`);
+      for (const u of TECHNIQUES) {
+        if (u !== t) assert.ok(!C.matchTechnique(n, u, TECHNIQUES), `"${n}" wrongly accepted for ${u.name}`);
+      }
+    }
+  }
+});
+
+test("matchTechnique: common short names, typos and kanji", () => {
+  const by = (n) => TECHNIQUES.find((t) => t.name === n);
+  assert.ok(C.matchTechnique("juji gatame", by("Ude Juji Gatame"), TECHNIQUES));
+  assert.ok(C.matchTechnique("ude-hishigi-juji-gatame", by("Ude Juji Gatame"), TECHNIQUES));
+  assert.ok(C.matchTechnique("ushiro ukemi", by("Koho Ukemi"), TECHNIQUES));
+  assert.ok(C.matchTechnique("mae mawari ukemi", by("Zenpo Kaiten"), TECHNIQUES));
+  assert.ok(C.matchTechnique("hadaka jimi", by("Hadaka Jime"), TECHNIQUES));     // one typo
+  assert.ok(C.matchTechnique("裸絞", by("Hadaka Jime"), TECHNIQUES));
+  // the three cross chokes differ by one word — never let them blur together
+  assert.ok(!C.matchTechnique("juji jime", by("Nami Juji Jime"), TECHNIQUES));
+  assert.ok(!C.matchTechnique("kata juji jime", by("Nami Juji Jime"), TECHNIQUES));
+  // one edit apart, two different arm locks: an in-between spelling matches neither
+  assert.ok(!C.matchTechnique("ude gatami", by("Ude Gatame"), TECHNIQUES));
+  assert.ok(!C.matchTechnique("ude gatami", by("Ude Garami"), TECHNIQUES));
+  // throws are unaffected by the wider answer list
+  assert.ok(C.matchTechnique("osoto gari", by("Osoto Gari"), TECHNIQUES));
+  assert.ok(!C.matchTechnique("kosoto gari", by("Osoto Gari"), TECHNIQUES));
 });
 
 /* ── Hints ──────────────────────────────────────────────────── */
@@ -534,6 +705,34 @@ test("filterThrows: belts set restricts results", () => {
   assert.equal(none.length, 0);
 });
 
+test("filterThrows: category and kyu sets intersect; an empty set matches nothing", () => {
+  const f = (o) => C.filterThrows(TECHNIQUES, Object.assign({ query: "" }, o)).map((t) => t.name);
+  assert.equal(f({}).length, 70);
+  assert.equal(f({ cats: new Set(["shime"]) }).length, 8);
+  assert.equal(f({ cats: new Set(["kansetsu", "ukemi"]) }).length, 9);
+  assert.equal(f({ kyus: new Set([6]) }).length, 8);
+  assert.deepEqual(f({ cats: new Set(["shime", "ukemi"]), kyus: new Set([6]) }), ["Hadaka Jime", "Koho Ukemi", "Yoko Ukemi"]);
+  assert.deepEqual(f({ cats: new Set(["kansetsu"]), kyus: new Set([6]) }), []); // no arm lock at yellow belt
+  assert.equal(f({ kyus: new Set([0]) }).length, 27);                            // throws beyond the kyu exam
+  assert.ok(C.filterThrows(TECHNIQUES, { query: "", kyus: new Set([0]) }).every((t) => t.cat === "nage"));
+  assert.deepEqual(f({ cats: new Set() }), []);
+  assert.deepEqual(f({ kyus: new Set() }), []);
+  // the brown belt's three grades together
+  assert.equal(f({ kyus: new Set([3, 2, 1]) }).length, 19);
+});
+
+test("filterThrows: search reaches the new cards by name, other names, category and grade", () => {
+  const f = (q) => C.filterThrows(TECHNIQUES, { query: q }).map((t) => t.name);
+  assert.deepEqual(f("juji jime"), ["Nami Juji Jime", "Kata Juji Jime", "Gyaku Juji Jime"]);
+  assert.deepEqual(f("ushiro ukemi"), ["Koho Ukemi"]);       // an alias
+  assert.deepEqual(f("mae mawari"), ["Zenpo Kaiten"]);
+  assert.equal(f("shime waza").length, 8);                   // the category
+  assert.equal(f("dai ikkyo").length, 8);                    // gokyo groups still searchable
+  assert.equal(f("6th kyu").length, 8);                      // 5 throws + a choke + 2 breakfalls
+  assert.deepEqual(f("single shoulder"), ["Kataha Jime"]);   // ATJA's own name for it
+  assert.deepEqual(f("絞").length, 8);
+});
+
 /* ── Terms (general vocabulary) ──────────────────────────────── */
 
 test("terms: categories have unique keys and full metadata", () => {
@@ -557,13 +756,16 @@ test("terms: every entry is complete, unique, and in a known category", () => {
   }
 });
 
-test("terms: no term shares a name with a throw (a due drill looks cards up in both sets)", () => {
-  const throwNames = new Set(THROWS.map((t) => t.name.toLowerCase()));
+test("terms: no term shares a name with a technique (a due drill looks cards up in both sets)", () => {
+  // hyphens and spaces are the only difference between "Hadaka-jime" and "Hadaka Jime"
+  const flat = (x) => x.toLowerCase().replace(/[^a-z]/g, "");
+  const cardNames = new Set();
+  for (const t of TECHNIQUES) for (const n of C.answerNames(t)) cardNames.add(flat(n));
   for (const t of TERMS) {
-    assert.ok(!throwNames.has(t.term.toLowerCase()), `term collides with a throw name: ${t.term}`);
+    assert.ok(!cardNames.has(flat(t.term)), `term duplicates a technique card: ${t.term}`);
     assert.equal(t.name, undefined, `a term must not carry a .name (it is how cards are told apart): ${t.term}`);
   }
-  for (const t of THROWS) assert.equal(t.term, undefined, `a throw must not carry a .term: ${t.name}`);
+  for (const t of TECHNIQUES) assert.equal(t.term, undefined, `a technique must not carry a .term: ${t.name}`);
 });
 
 test("terms: english glosses are unique, so a multiple-choice question has one right answer", () => {
@@ -579,9 +781,9 @@ test("terms: category sizes match the deck and every category is used", () => {
   const count = {};
   for (const t of TERMS) count[t.category] = (count[t.category] || 0) + 1;
   assert.deepEqual(count, {
-    etiquette: 19, concepts: 5, phases: 7, basics: 9, body: 15, names: 11, waza: 13, katame: 17, scoring: 6
+    etiquette: 19, concepts: 5, phases: 7, basics: 5, body: 15, names: 11, waza: 13, osaekomi: 6, scoring: 6
   });
-  assert.equal(TERMS.length, 102);
+  assert.equal(TERMS.length, 87); // 102 before the chokes, arm locks and breakfalls became picture cards
   for (const c of TERM_CATEGORIES) {
     assert.ok(count[c.key] > 0, `category ${c.key} has no terms`);
   }

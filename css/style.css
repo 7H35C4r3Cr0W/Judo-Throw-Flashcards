@@ -1714,6 +1714,225 @@ button.focus-row:hover, button.wrong-row:hover {
 /* odd card count: let the last mode card span the full row */
 .mode-grid .mode-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
+/* ═══════════ Technique categories, kyu grades & photo cards ═══════════ */
+
+/* Home: the two filter rows (technique · kyu grade) share the setup panel's left column */
+.filter-groups { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.filter-groups #filterHint { margin: 0; color: var(--warning-ink); }
+.chip .count { white-space: nowrap; }
+
+/* Study: the same two rows, above the search/filter toolbar */
+.study-filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+
+/* phones: each row scrolls sideways instead of stacking into a wall of chips */
+@media (max-width: 560px) {
+  .study-filters .chip-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 3px 2px;
+  }
+  .study-filters .chip-row::-webkit-scrollbar { display: none; }
+  .study-filters .chip { flex: none; }
+}
+
+/* Study cards size to their content, like term cards: both faces share one
+   grid cell, so a back that carries photos AND a note grows the card instead
+   of clipping. min-height keeps the card steady from one throw to the next. */
+.flashcard.fit { display: grid; height: auto; min-height: 430px; }
+.flashcard.fit .face {
+  position: relative;
+  inset: auto;
+  grid-area: 1 / 1;
+  min-width: 0;
+  padding: 48px 22px 38px; /* clears the kyu badge / n-of-N pill above and the flip hint below */
+}
+@media (max-width: 560px) {
+  .flashcard.fit { height: auto; min-height: clamp(320px, 56vh, 430px); }
+  .flashcard.fit .face { padding: 46px 16px 36px; }
+}
+@media (max-height: 560px) {
+  .flashcard.fit { height: auto; min-height: min(430px, calc(100vh - 150px)); }
+}
+
+/* Still photos (chokes, arm locks, breakfalls): usually two, side by side.
+   Each keeps its own aspect ratio — nothing is cropped or letterboxed. */
+.photo-set {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.photo-set img.throw-photo {
+  flex: 0 1 auto;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 290px;
+  object-fit: contain;
+  padding: 0;
+  background: var(--panel-2);
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+}
+.photo-set[data-n="2"] img.throw-photo { max-width: calc(50% - 4px); }
+.photo-set[data-n="3"] img.throw-photo { max-width: calc(33.33% - 6px); }
+.back .photo-set img.throw-photo { max-height: 170px; }
+
+/* quiz: photos take the place of the GIF panel — and have nothing to pause or replay */
+.image-wrap .photo-set img.throw-photo { max-height: 340px; box-shadow: var(--shadow-md); animation: viewIn 0.3s var(--ease-out); }
+.image-wrap.stills .media-controls { display: none; }
+
+/* detail modal */
+.detail-hero .photo-set img.throw-photo { max-height: 340px; }
+.detail-names .d-note {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: 48ch;
+  margin: 10px auto 0;
+}
+
+/* a card whose photos haven't been added yet */
+.face .front-word .photo-soon {
+  display: block;
+  margin-top: 16px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.photo-soon-box {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 30px 16px 16px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+.photo-soon-box [lang="ja"] {
+  font-family: var(--font-display);
+  font-size: 44px;
+  line-height: 1.1;
+  letter-spacing: 2px;
+  color: var(--accent-text);
+}
+
+@media (max-width: 560px) {
+  .photo-set img.throw-photo { max-height: min(250px, 34vh); }
+  .back .photo-set img.throw-photo { max-height: min(150px, 22vh); }
+  .image-wrap .photo-set img.throw-photo { max-height: min(280px, 36vh); }
+  .detail-hero .photo-set img.throw-photo { max-height: min(300px, 40vh); }
+  /* landscape pairs: one above the other at full width, so each photo is
+     big enough to read the grip (the card grows; the modal scrolls) */
+  .photo-set.wide { flex-direction: column; }
+  .photo-set.wide img.throw-photo { max-width: 100%; max-height: 30vh; }
+  .back .photo-set.wide { flex-direction: row; }
+  .back .photo-set.wide img.throw-photo { max-width: calc(50% - 4px); max-height: min(150px, 22vh); }
+  .detail-hero .photo-set.wide img.throw-photo { max-height: none; }
+}
+@media (max-height: 560px) {
+  .photo-set img.throw-photo { max-height: min(240px, 46vh); }
+  .back .photo-set img.throw-photo { max-height: min(150px, 26vh); }
+  .image-wrap .photo-set img.throw-photo { max-height: min(280px, 52vh); }
+}
+@media (min-width: 960px) {
+  .quiz-card.has-image .image-wrap .photo-set img.throw-photo { width: auto; height: auto; max-height: 420px; }
+}
+
+/* Library: a section heading with its own "Quiz these" button, and a small
+   tag on each tile (the kyu grade, or the kind of technique) */
+.library-group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 4px 0 10px;
+}
+.library-group-head .library-group-title { margin: 0; flex: 1 1 auto; min-width: 0; }
+.throw-tile .t-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.3px;
+}
+.throw-tile .t-tag .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+/* ═══════════ Card labels: category + kyu belt ═══════════ */
+
+/* two pills in the top-left corner of every picture */
+.card-labels { display: inline-flex; flex-wrap: wrap; gap: 6px; z-index: 2; }
+.face .card-labels { position: absolute; top: 12px; left: 12px; right: 78px; }
+.face .card-labels .belt-badge { position: static; }
+.quiz-labels { position: absolute; top: 14px; left: 14px; right: 110px; z-index: 2; }
+.quiz-labels .belt-badge { position: static; }
+.detail-hero .card-labels { position: absolute; top: 12px; left: 12px; right: 60px; }
+.detail-hero .card-labels .belt-badge { position: static; }
+.detail-hero.stills { padding-top: 46px; }
+.image-wrap.stills { padding-top: 50px; }
+
+/* the labelled block on the back of the card / in the detail view */
+.card-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 12px;
+  align-items: baseline;
+  width: min(100%, 360px);
+  margin: 4px auto 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-2);
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.card-facts .fact { display: contents; }
+.card-facts .fact-k {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.card-facts .fact-v { color: var(--text); display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.card-facts .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.detail-names .card-facts { margin-top: 10px; }
+@media (max-width: 560px) {
+  .flashcard.fit .face { padding-top: 74px; } /* the two label pills can wrap to a second row */
+}
+
+/* ═══════════ Reference picture (Wikimedia Commons) ═══════════ */
+
+.ref-figure { display: grid; justify-items: center; gap: 4px; max-width: 100%; }
+.ref-figure img.ref-img {
+  max-width: 100%;
+  max-height: 200px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid var(--border);
+}
+.ref-figure .ref-cap { color: var(--muted); font-size: 10.5px; letter-spacing: 0.3px; text-align: center; }
+.detail-names .d-ref { margin-top: 14px; display: grid; justify-items: center; gap: 4px; font-size: 12px; }
+.detail-names .d-ref img.ref-img { max-height: 300px; }
+.detail-names .d-lookup { display: inline-block; margin-top: 12px; font-size: 13px; font-weight: 600; }
+a.btn { text-decoration: none; }
+
 /* ═══════════ Footer credit ═══════════ */
 
 .made-by {

@@ -1,8 +1,8 @@
-/* Service worker — precaches the whole app (shell + all animations)
-   so it works fully offline after the first visit.
+/* Service worker — precaches the whole app (shell + all animations and
+   technique photos) so it works fully offline after the first visit.
    Bump CACHE_VERSION whenever any precached file changes. */
 
-var CACHE_VERSION = "judo-v2.9.0";
+var CACHE_VERSION = "judo-v3.2.0";
 
 var APP_SHELL = [
   "./",
@@ -76,6 +76,52 @@ var GIFS = [
   "images/technique/ippon_seoi_nage.gif"
 ];
 
+/* still photos for the chokes, arm locks and breakfalls — list every file
+   named in data.js WAZA[].photos here (tests/core.test.mjs checks it) */
+var PHOTOS = [
+  "images/technique/reference/hadaka-jime.jpg",
+  "images/technique/reference/kataha-jime.jpg",
+  "images/technique/reference/kata-juji-jime.png",
+  "images/technique/reference/ude-garami.jpg",
+  "images/technique/reference/ude-gatame.jpg",
+  "images/technique/reference/ude-juji-gatame.jpg",
+  "images/technique/reference/koho-ukemi.png",
+  "images/technique/reference/yoko-ukemi.png",
+  "images/technique/reference/mae-ukemi.png",
+  "images/technique/reference/zenpo-kaiten.png",
+  "images/technique/photos/hadaka-jime-1.jpg",
+  "images/technique/photos/hadaka-jime-2.jpg",
+  "images/technique/photos/okuri-eri-jime-1.jpg",
+  "images/technique/photos/okuri-eri-jime-2.jpg",
+  "images/technique/photos/kataha-jime-1.jpg",
+  "images/technique/photos/kataha-jime-2.jpg",
+  "images/technique/photos/nami-juji-jime-1.jpg",
+  "images/technique/photos/nami-juji-jime-2.jpg",
+  "images/technique/photos/kata-juji-jime-1.jpg",
+  "images/technique/photos/kata-juji-jime-2.jpg",
+  "images/technique/photos/gyaku-juji-jime-1.jpg",
+  "images/technique/photos/gyaku-juji-jime-2.jpg",
+  "images/technique/photos/ryote-jime-1.jpg",
+  "images/technique/photos/ryote-jime-2.jpg",
+  "images/technique/photos/sankaku-jime-1.jpg",
+  "images/technique/photos/sankaku-jime-2.jpg",
+  "images/technique/photos/ude-garami-1.jpg",
+  "images/technique/photos/ude-garami-2.jpg",
+  "images/technique/photos/ude-gatame-1.jpg",
+  "images/technique/photos/ude-gatame-2.jpg",
+  "images/technique/photos/ude-juji-gatame-1.jpg",
+  "images/technique/photos/ude-juji-gatame-2.jpg",
+  "images/technique/photos/ude-hiza-gatame-1.jpg",
+  "images/technique/photos/ude-hiza-gatame-2.jpg",
+  "images/technique/photos/ude-sankaku-gatame-1.jpg",
+  "images/technique/photos/ude-sankaku-gatame-2.jpg",
+  "images/technique/photos/koho-ukemi-1.jpg",
+  "images/technique/photos/yoko-ukemi-1.jpg",
+  "images/technique/photos/mae-ukemi-1.jpg",
+  "images/technique/photos/zenpo-kaiten-1.jpg",
+  "images/technique/photos/zenpo-kaiten-2.jpg"
+];
+
 /* "no-cache" forces revalidation against the server so a version bump can
    never precache files the browser HTTP cache is still holding stale. */
 function freshRequest(url) {
@@ -87,9 +133,9 @@ self.addEventListener("install", function (event) {
     caches.open(CACHE_VERSION).then(function (cache) {
       // the app shell is atomic: fail the install if any piece is missing…
       return cache.addAll(APP_SHELL.map(freshRequest)).then(function () {
-        // …but GIFs are best-effort — one bad file must not brick every
+        // …but pictures are best-effort — one bad file must not brick every
         // future update (missing ones self-heal via runtime caching)
-        return Promise.all(GIFS.map(function (u) {
+        return Promise.all(GIFS.concat(PHOTOS).map(function (u) {
           return cache.add(freshRequest(u)).catch(function () {});
         }));
       });
