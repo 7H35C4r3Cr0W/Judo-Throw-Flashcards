@@ -1933,25 +1933,6 @@ button.focus-row:hover, button.wrong-row:hover {
 .detail-names .d-lookup { display: inline-block; margin-top: 12px; font-size: 13px; font-weight: 600; }
 a.btn { text-decoration: none; }
 
-/* ═══════════ Footer credit ═══════════ */
-
-.made-by {
-  display: inline-block;
-  margin: 0 0 10px;
-  padding: 8px 16px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent);
-  color: var(--text);
-  font-size: 13px;
-}
-.made-by a {
-  color: var(--accent-text);
-  font-weight: 700;
-  text-decoration: none;
-}
-.made-by a:hover { text-decoration: underline; }
-
 /* ═══════════════════════════════════════════════════════════════
    Ippon Toss mini-game — host-side chrome + token mapping.
    The game itself (js/judo-game.js) styles its internals through
